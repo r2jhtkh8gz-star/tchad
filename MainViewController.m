@@ -1,406 +1,401 @@
 #import <UIKit/UIKit.h>
 
-@interface MainViewController : UIViewController <UITextFieldDelegate>
-@property (nonatomic, strong) UIScrollView *mainScroll;
-@property (nonatomic, strong) UIScrollView *subjectsScroll;
-@property (nonatomic, strong) UILabel *progressTitleLabel;
-@property (nonatomic, strong) UILabel *progressPointsLabel;
-@property (nonatomic, strong) NSMutableArray *coursesData;
+#define STORE [NSUserDefaults standardUserDefaults]
+
+static NSString *const kCourses = @"HamidSavedCourses";
+
+// Texte modifiable (ou texte par défaut)
+static NSString *Txt(NSString *key, NSString *def) {
+    NSString *v = [STORE stringForKey:key];
+    return v.length ? v : def;
+}
+
+static NSMutableArray *LoadCourses(void) {
+    NSArray *saved = [STORE arrayForKey:kCourses];
+    if (saved) return [saved mutableCopy];
+    return [@[
+        @{@"subject": @"Philosophie", @"subtitle": @"La conscience", @"icon": @"🧠",
+          @"content": @"La conscience est la connaissance qu'a le sujet de lui-même et du monde.\n\nDescartes : « Je pense, donc je suis. »\n\nFreud : le Ça, le Moi et le Surmoi."},
+        @{@"subject": @"Français", @"subtitle": @"La Négritude", @"icon": @"📖",
+          @"content": @"Mouvement né dans les années 1930 (Césaire, Senghor, Damas) pour valoriser l'identité et la culture noires."},
+        @{@"subject": @"Histoire-Géo", @"subtitle": @"2e Guerre mondiale et Tchad", @"icon": @"🏛️",
+          @"content": @"En août 1940, sous l'impulsion de Félix Éboué, le Tchad se rallie à la France Libre."}
+    ] mutableCopy];
+}
+
+static void SaveCourses(NSArray *courses) {
+    [STORE setObject:courses forKey:kCourses];
+}
+
+#pragma mark - Ajouter / modifier un cours
+
+@interface EditorVC : UIViewController
+@property (nonatomic) NSInteger index; // -1 = nouveau cours
 @end
 
-@implementation MainViewController
+@implementation EditorVC {
+    UITextField *_subject, *_subtitle, *_icon;
+    UITextView *_content;
+}
+
+- (UITextField *)field:(NSString *)placeholder {
+    UITextField *f = [UITextField new];
+    f.placeholder = placeholder;
+    f.borderStyle = UITextBorderStyleRoundedRect;
+    [f.heightAnchor constraintEqualToConstant:44].active = YES;
+    return f;
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.04 green:0.04 blue:0.04 alpha:1.0];
-    [self loadDefaultOrSavedCourses];
-    [self setupMainUI];
-    [self refreshDashboard];
-}
+    self.title = self.index < 0 ? @"Nouveau cours" : @"Modifier";
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Enregistrer" style:UIBarButtonItemStyleDone target:self action:@selector(save)];
 
-- (void)loadDefaultOrSavedCourses {
-    NSArray *saved = [[NSUserDefaults standardUserDefaults] arrayForKey:@"HamidSavedCourses"];
-    if (saved && saved.count > 0) {
-        self.coursesData = [saved mutableCopy];
-    } else {
-        self.coursesData = [@[
-            @{
-                @"subject": @"Philosophie",
-                @"subtitle": @"6 chapitres",
-                @"icon": @"🧠",
-                @"color": @"#F59E0B",
-                @"content": @"CHAPITRE 1 : LA CONSCIENCE ET L'INCONSCIENT\n\n1. Définition :\nLa conscience est la connaissance immédiate que le sujet a de lui-même, de ses actes et du monde extérieur (Descartes : 'Je pense, donc je suis').\n\n2. L'inconscient psychique :\nSelon Sigmund Freud, le psychisme humain comprend le Ça (pulsions), le Moi (principe de réalité) et le Surmoi (interdits moraux).\n\nCHAPITRE 2 : LA LIBERTÉ ET LE DÉTERMINISME\nLa liberté consiste-t-elle dans l'absence de contraintes ou dans la maîtrise rationnelle de nos actes ?"
-            },
-            @{
-                @"subject": @"Français",
-                @"subtitle": @"Mulubé + Négritude",
-                @"icon": @"📖",
-                @"color": @"#2563EB",
-                @"content": @"THÈME 1 : LA NÉGRITUDE\n\nMouvement littéraire et politique né dans les années 1930 (Aimé Césaire, Léopold Sédar Senghor, Léon-Gontran Damas) visant à défendre et valoriser l'identité et la culture noire face à l'assimilation coloniale.\n\nTHÈME 2 : MÉTHODOLOGIE DE LA DISSERTATION\n- Introduction : Amorce, présentation du sujet, problématique, annonce du plan.\n- Développement : 2 ou 3 parties structurées (Thèse, Antithèse, Synthèse) avec connecteurs logiques.\n- Conclusion : Bilan et ouverture."
-            },
-            @{
-                @"subject": @"Histoire-Géo",
-                @"subtitle": @"2GM + Tchad",
-                @"icon": @"🏛️",
-                @"color": @"#10B981",
-                @"content": @"HISTOIRE : LA SECONDE GUERRE MONDIALE (1939-1945)\n\n1. Le rôle décisif de l'Afrique et du Tchad :\nDès août 1940, sous l'impulsion de Félix Éboué, le Tchad est le premier territoire à se rallier à la France Libre du Général de Gaulle, servant de base arrière stratégique (colonne Leclerc).\n\nGÉOGRAPHIE : LE TCHAD EN AFRIQUE CENTRALE\nAtouts et défis de l'enclavement, ressources agro-pastorales et pétrolières (bassin de Doba)."
-            }
-        ] mutableCopy];
-        [[NSUserDefaults standardUserDefaults] setObject:self.coursesData forKey:@"HamidSavedCourses"];
+    _subject = [self field:@"Matière"];
+    _subtitle = [self field:@"Titre du chapitre"];
+    _icon = [self field:@"Emoji (ex : 📚)"];
+    _content = [UITextView new];
+    _content.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _content.layer.cornerRadius = 10;
+
+    if (self.index >= 0) {
+        NSDictionary *c = LoadCourses()[self.index];
+        _subject.text = c[@"subject"];
+        _subtitle.text = c[@"subtitle"];
+        _icon.text = c[@"icon"];
+        _content.text = c[@"content"];
     }
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_subject, _subtitle, _icon, _content]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:g.topAnchor constant:16],
+        [stack.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12]
+    ]];
 }
 
-- (UIColor *)colorFromHex:(NSString *)hex {
-    unsigned rgbValue = 0;
-    NSScanner *scanner = [NSScanner scannerWithString:hex];
-    if ([hex hasPrefix:@"#"]) [scanner setScanLocation:1];
-    [scanner scanHexInt:&rgbValue];
-    return [UIColor colorWithRed:((rgbValue & 0xFF0000) >> 16)/255.0
-                           green:((rgbValue & 0xFF00) >> 8)/255.0
-                            blue:(rgbValue & 0xFF)/255.0 alpha:1.0];
-}
-
-- (void)setupMainUI {
-    CGFloat w = self.view.bounds.size.width;
-    CGFloat h = self.view.bounds.size.height;
-    
-    self.mainScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
-    self.mainScroll.showsVerticalScrollIndicator = NO;
-    [self.view addSubview:self.mainScroll];
-    
-    CGFloat y = 55;
-    
-    UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(20, y, w - 100, 28)];
-    titleLbl.text = @"HAMID SALAH 👑";
-    titleLbl.textColor = [UIColor whiteColor];
-    titleLbl.font = [UIFont boldSystemFontOfSize:21];
-    [self.mainScroll addSubview:titleLbl];
-    
-    UILabel *subLbl = [[UILabel alloc] initWithFrame:CGRectMake(20, y + 30, w - 100, 22)];
-    subLbl.text = @"Terminale A4 - FINAL";
-    subLbl.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
-    subLbl.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
-    [self.mainScroll addSubview:subLbl];
-    
-    UIView *crownBadge = [[UIView alloc] initWithFrame:CGRectMake(w - 72, y, 52, 52)];
-    crownBadge.backgroundColor = [UIColor colorWithRed:0.98 green:0.75 blue:0.14 alpha:1.0];
-    crownBadge.layer.cornerRadius = 26;
-    crownBadge.layer.borderWidth = 2.0;
-    crownBadge.layer.borderColor = [UIColor colorWithRed:1.0 green:0.45 blue:0.0 alpha:1.0].CGColor;
-    [self.mainScroll addSubview:crownBadge];
-    
-    UILabel *crownEmoji = [[UILabel alloc] initWithFrame:crownBadge.bounds];
-    crownEmoji.text = @"👑";
-    crownEmoji.textAlignment = NSTextAlignmentCenter;
-    crownEmoji.font = [UIFont systemFontOfSize:26];
-    [crownBadge addSubview:crownEmoji];
-    
-    UILongPressGestureRecognizer *secretGesture = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleSecretCrownPress:)];
-    secretGesture.minimumPressDuration = 1.8;
-    [crownBadge addGestureRecognizer:secretGesture];
-    
-    y += 72;
-    
-    UIView *banner = [[UIView alloc] initWithFrame:CGRectMake(20, y, w - 40, 48)];
-    banner.backgroundColor = [UIColor colorWithRed:0.96 green:0.45 blue:0.05 alpha:1.0];
-    banner.layer.cornerRadius = 14;
-    [self.mainScroll addSubview:banner];
-    
-    UILabel *bannerLbl = [[UILabel alloc] initWithFrame:CGRectMake(16, 0, w - 72, 48)];
-    bannerLbl.text = @"🔥 Objectif : Réussir le BAC A4 !";
-    bannerLbl.textColor = [UIColor whiteColor];
-    bannerLbl.font = [UIFont boldSystemFontOfSize:16];
-    [banner addSubview:bannerLbl];
-    
-    y += 66;
-    
-    UILabel *secLbl = [[UILabel alloc] initWithFrame:CGRectMake(20, y, w - 40, 24)];
-    secLbl.text = @"Mes Matières";
-    secLbl.textColor = [UIColor whiteColor];
-    secLbl.font = [UIFont boldSystemFontOfSize:18];
-    [self.mainScroll addSubview:secLbl];
-    
-    y += 34;
-    
-    self.subjectsScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, w, 195)];
-    self.subjectsScroll.showsHorizontalScrollIndicator = NO;
-    [self.mainScroll addSubview:self.subjectsScroll];
-    
-    y += 212;
-    
-    UIView *progCard = [[UIView alloc] initWithFrame:CGRectMake(20, y, w - 40, 74)];
-    progCard.backgroundColor = [UIColor colorWithRed:0.11 green:0.11 blue:0.12 alpha:1.0];
-    progCard.layer.cornerRadius = 16;
-    progCard.layer.borderWidth = 1.0;
-    progCard.layer.borderColor = [UIColor colorWithWhite:0.2 alpha:1.0].CGColor;
-    [self.mainScroll addSubview:progCard];
-    
-    self.progressTitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(18, 12, w - 76, 22)];
-    self.progressTitleLabel.textColor = [UIColor whiteColor];
-    self.progressTitleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    [progCard addSubview:self.progressTitleLabel];
-    
-    self.progressPointsLabel = [[UILabel alloc] initWithFrame:CGRectMake(18, 38, w - 76, 22)];
-    self.progressPointsLabel.textColor = [UIColor colorWithRed:0.98 green:0.80 blue:0.20 alpha:1.0];
-    self.progressPointsLabel.font = [UIFont boldSystemFontOfSize:15];
-    [progCard addSubview:self.progressPointsLabel];
-    
-    y += 92;
-    
-    [self addMainButtonWithTitle:@"🎯 QUIZ" colorHex:@"#F97316" y:y tag:1];
-    y += 64;
-    [self addMainButtonWithTitle:@"📝 NOTES" colorHex:@"#7C3AED" y:y tag:2];
-    y += 64;
-    [self addMainButtonWithTitle:@"💬 CHAT HAMID" colorHex:@"#059669" y:y tag:3];
-    y += 80;
-    
-    self.mainScroll.contentSize = CGSizeMake(w, y);
-}
-
-- (void)addMainButtonWithTitle:(NSString *)title colorHex:(NSString *)hex y:(CGFloat)y tag:(NSInteger)tag {
-    CGFloat w = self.view.bounds.size.width;
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    btn.frame = CGRectMake(20, y, w - 40, 52);
-    btn.backgroundColor = [self colorFromHex:hex];
-    btn.layer.cornerRadius = 14;
-    [btn setTitle:title forState:UIControlStateNormal];
-    [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    btn.tag = tag;
-    [btn addTarget:self action:@selector(mainButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [self.mainScroll addSubview:btn];
-}
-
-
-- (void)refreshDashboard {
-    for (UIView *v in self.subjectsScroll.subviews) {
-        [v removeFromSuperview];
+- (void)save {
+    if (!_subject.text.length || !_content.text.length) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Cours incomplet" message:@"Écris la matière et le texte du cours." preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+        return;
     }
-    
-    CGFloat x = 20;
-    for (NSInteger i = 0; i < self.coursesData.count; i++) {
-        NSDictionary *item = self.coursesData[i];
-        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x, 0, 165, 190)];
-        card.backgroundColor = [self colorFromHex:item[@"color"]];
-        card.layer.cornerRadius = 18;
-        [self.subjectsScroll addSubview:card];
-        
-        UILabel *iconLbl = [[UILabel alloc] initWithFrame:CGRectMake(16, 16, 44, 44)];
-        iconLbl.text = item[@"icon"];
-        iconLbl.font = [UIFont systemFontOfSize:34];
-        [card addSubview:iconLbl];
-        
-        UILabel *subTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, 72, 135, 24)];
-        subTitle.text = item[@"subject"];
-        subTitle.textColor = [UIColor whiteColor];
-        subTitle.font = [UIFont boldSystemFontOfSize:17];
-        [card addSubview:subTitle];
-        
-        UILabel *descLbl = [[UILabel alloc] initWithFrame:CGRectMake(16, 98, 135, 20)];
-        descLbl.text = item[@"subtitle"];
-        descLbl.textColor = [UIColor colorWithWhite:0.95 alpha:0.9];
-        descLbl.font = [UIFont systemFontOfSize:13];
-        [card addSubview:descLbl];
-        
-        UIButton *readBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        readBtn.frame = CGRectMake(16, 136, 133, 38);
-        readBtn.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
-                readBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        [readBtn setTitle:@"   Lire ›" forState:UIControlStateNormal];
-        [readBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        readBtn.titleLabel.font = [UIFont boldSystemFontOfSize:14];
+    NSMutableArray *all = LoadCourses();
+    NSMutableDictionary *c = self.index < 0 ? [NSMutableDictionary new] : [all[self.index] mutableCopy];
+    c[@"subject"] = _subject.text;
+    c[@"subtitle"] = _subtitle.text ?: @"";
+    c[@"icon"] = _icon.text.length ? _icon.text : @"📚";
+    c[@"content"] = _content.text;
+    if (self.index < 0) [all addObject:c]; else all[self.index] = c;
+    SaveCourses(all);
+    [self.navigationController popViewControllerAnimated:YES];
+}
+@end
 
-        readBtn.tag = i;
-        [readBtn addTarget:self action:@selector(openCourseReader:) forControlEvents:UIControlEventTouchUpInside];
-        [card addSubview:readBtn];
-        
-        x += 179;
-    }
-    self.subjectsScroll.contentSize = CGSizeMake(x + 10, 195);
-    
-    NSInteger finishedCount = [[NSUserDefaults standardUserDefaults] integerForKey:@"HamidFinishedCount"];
-    NSInteger points = [[NSUserDefaults standardUserDefaults] integerForKey:@"HamidTotalPoints"];
-    self.progressTitleLabel.text = [NSString stringWithFormat:@"Tu as fini %ld cours.", (long)finishedCount];
-    self.progressPointsLabel.text = [NSString stringWithFormat:@"⭐ Tes points : %ld (%ld cours)", (long)points, (long)finishedCount];
+#pragma mark - Lire un cours
+
+@interface ReaderVC : UIViewController
+@property (nonatomic) NSInteger index;
+@end
+
+@implementation ReaderVC {
+    UITextView *_text;
 }
 
-- (void)openCourseReader:(UIButton *)sender {
-    NSDictionary *course = self.coursesData[sender.tag];
-    UIViewController *readerVC = [[UIViewController alloc] init];
-    readerVC.view.backgroundColor = [UIColor colorWithRed:0.05 green:0.05 blue:0.06 alpha:1.0];
-    
-    CGFloat w = self.view.bounds.size.width;
-    CGFloat h = self.view.bounds.size.height;
-    
-    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    closeBtn.frame = CGRectMake(20, 45, 90, 36);
-    [closeBtn setTitle:@"← Retour" forState:UIControlStateNormal];
-    [closeBtn setTitleColor:[UIColor orangeColor] forState:UIControlStateNormal];
-    closeBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    [closeBtn addTarget:self action:@selector(dismissModal) forControlEvents:UIControlEventTouchUpInside];
-    [readerVC.view addSubview:closeBtn];
-    
-    UILabel *header = [[UILabel alloc] initWithFrame:CGRectMake(20, 90, w - 40, 32)];
-    header.text = [NSString stringWithFormat:@"%@ %@", course[@"icon"], course[@"subject"]];
-    header.textColor = [UIColor whiteColor];
-    header.font = [UIFont boldSystemFontOfSize:24];
-    [readerVC.view addSubview:header];
-    
-    UITextView *textView = [[UITextView alloc] initWithFrame:CGRectMake(20, 132, w - 40, h - 220)];
-    textView.backgroundColor = [UIColor colorWithRed:0.10 green:0.10 blue:0.11 alpha:1.0];
-    textView.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
-    textView.font = [UIFont systemFontOfSize:16];
-    textView.layer.cornerRadius = 14;
-    textView.textContainerInset = UIEdgeInsetsMake(16, 14, 16, 14);
-    textView.editable = NO;
-    textView.text = course[@"content"];
-    [readerVC.view addSubview:textView];
-    
-    UIButton *doneBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    doneBtn.frame = CGRectMake(20, h - 75, w - 40, 50);
-    doneBtn.backgroundColor = [UIColor colorWithRed:0.06 green:0.72 blue:0.50 alpha:1.0];
-    doneBtn.layer.cornerRadius = 14;
-    [doneBtn setTitle:@"✅ Cours terminé (+10 pts)" forState:UIControlStateNormal];
-    [doneBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    doneBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    [doneBtn addTarget:self action:@selector(completeCourseAction) forControlEvents:UIControlEventTouchUpInside];
-    [readerVC.view addSubview:doneBtn];
-    
-    readerVC.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:readerVC animated:YES completion:nil];
-}
-
-- (void)completeCourseAction {
-    NSInteger c = [[NSUserDefaults standardUserDefaults] integerForKey:@"HamidFinishedCount"] + 1;
-    NSInteger p = [[NSUserDefaults standardUserDefaults] integerForKey:@"HamidTotalPoints"] + 10;
-    [[NSUserDefaults standardUserDefaults] setInteger:c forKey:@"HamidFinishedCount"];
-    [[NSUserDefaults standardUserDefaults] setInteger:p forKey:@"HamidTotalPoints"];
-    [self dismissViewControllerAnimated:YES completion:^{
-        [self refreshDashboard];
-    }];
-}
-
-- (void)mainButtonTapped:(UIButton *)sender {
-    if (sender.tag == 1) {
-        [self launchQuiz];
-    } else if (sender.tag == 2) {
-        [self openNotes];
-    } else if (sender.tag == 3) {
-        [self openChatHamid];
-    }
-}
-
-- (void)launchQuiz {
-    NSArray *questions = @[
-        @{@"q": @"En quelle année le Tchad s'est-il rallié à la France Libre ?", @"a": @"1940", @"b": @"1945", @"c": @"1960", @"correct": @"a"},
-        @{@"q": @"Qui est l'auteur de 'Je pense, donc je suis' ?", @"a": @"Sigmund Freud", @"b": @"René Descartes", @"c": @"Jean-Paul Sartre", @"correct": @"b"},
-        @{@"q": @"Lequel de ces auteurs est un fondateur de la Négritude ?", @"a": @"Aimé Césaire", @"b": @"Victor Hugo", @"c": @"Albert Camus", @"correct": @"a"}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    _text = [[UITextView alloc] initWithFrame:self.view.bounds];
+    _text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _text.editable = NO;
+    _text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _text.textContainerInset = UIEdgeInsetsMake(20, 16, 20, 16);
+    [self.view addSubview:_text];
+    self.navigationItem.rightBarButtonItems = @[
+        [[UIBarButtonItem alloc] initWithTitle:@"Modifier" style:UIBarButtonItemStylePlain target:self action:@selector(edit)],
+        [[UIBarButtonItem alloc] initWithTitle:@"Terminé ✅" style:UIBarButtonItemStyleDone target:self action:@selector(finish)]
     ];
-    NSDictionary *q = questions[arc4random_uniform((uint32_t)questions.count)];
-    
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"🎯 QUIZ BAC A4" message:q[@"q"] preferredStyle:UIAlertControllerStyleAlert];
-    NSArray *keys = @[@"a", @"b", @"c"];
-    for (NSString *k in keys) {
-        [alert addAction:[UIAlertAction actionWithTitle:q[k] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            BOOL win = [k isEqualToString:q[@"correct"]];
-            if (win) {
-                NSInteger p = [[NSUserDefaults standardUserDefaults] integerForKey:@"HamidTotalPoints"] + 5;
-                [[NSUserDefaults standardUserDefaults] setInteger:p forKey:@"HamidTotalPoints"];
-                [self refreshDashboard];
-            }
-            UIAlertController *res = [UIAlertController alertControllerWithTitle:win ? @"✅ Bonne réponse !" : @"❌ Mauvaise réponse"
-                                                                       message:win ? @"Tu gagnes +5 points !" : @"Révise ta fiche de cours et réessaie."
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-            [res addAction:[UIAlertAction actionWithTitle:@"Continuer" style:UIAlertActionStyleDefault handler:nil]];
-            [self presentViewController:res animated:YES completion:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    NSDictionary *c = LoadCourses()[self.index];
+    self.title = c[@"subject"];
+    _text.text = c[@"content"];
+}
+
+- (void)edit {
+    EditorVC *e = [EditorVC new];
+    e.index = self.index;
+    [self.navigationController pushViewController:e animated:YES];
+}
+
+- (void)finish {
+    NSMutableArray *all = LoadCourses();
+    NSMutableDictionary *c = [all[self.index] mutableCopy];
+    if (![c[@"done"] boolValue]) { // +10 points une seule fois
+        c[@"done"] = @YES;
+        all[self.index] = c;
+        SaveCourses(all);
+        [STORE setInteger:[STORE integerForKey:@"HamidTotalPoints"] + 10 forKey:@"HamidTotalPoints"];
+    }
+    [self.navigationController popViewControllerAnimated:YES];
+}
+@end
+
+#pragma mark - Accueil
+
+@interface HomeVC : UITableViewController
+@end
+
+@implementation HomeVC {
+    NSMutableArray *_courses;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.title = Txt(@"name", @"HAMID SALAH 👑");
+    _courses = LoadCourses();
+    [self.tableView reloadData];
+}
+
+- (void)add {
+    EditorVC *e = [EditorVC new];
+    e.index = -1;
+    [self.navigationController pushViewController:e animated:YES];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
+
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
+    return s == 0 ? _courses.count : 2;
+}
+
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
+    if (s == 1) return @"S'entraîner";
+    return [NSString stringWithFormat:@"%@\nMes matières — ⭐ %ld points", Txt(@"goal", @"🔥 Objectif : réussir le BAC A4 !"), (long)[STORE integerForKey:@"HamidTotalPoints"]];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    if (p.section == 0) {
+        NSDictionary *c = _courses[p.row];
+        cell.textLabel.text = [NSString stringWithFormat:@"%@  %@%@", c[@"icon"], c[@"subject"], [c[@"done"] boolValue] ? @"  ✅" : @""];
+        cell.detailTextLabel.text = c[@"subtitle"];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else {
+        cell.textLabel.text = p.row == 0 ? @"🎯  Quiz" : @"💬  Conseil du coach";
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p {
+    [t deselectRowAtIndexPath:p animated:YES];
+    if (p.section == 0) {
+        ReaderVC *r = [ReaderVC new];
+        r.index = p.row;
+        [self.navigationController pushViewController:r animated:YES];
+    } else if (p.row == 0) {
+        [self quiz];
+    } else {
+        [self alert:@"💬 Coach" message:Txt(@"tip", @"Structure ton devoir et cite des auteurs précis.")];
+    }
+}
+
+- (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)p { return p.section == 0; }
+
+- (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)p {
+    [_courses removeObjectAtIndex:p.row];
+    SaveCourses(_courses);
+    [t deleteRowsAtIndexPaths:@[p] withRowAnimation:UITableViewRowAnimationAutomatic];
+}
+
+- (void)alert:(NSString *)title message:(NSString *)message {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Continuer" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)quiz {
+    NSArray *qs = @[
+        @[@"En quelle année le Tchad s'est-il rallié à la France Libre ?", @"1940", @"1945", @"1960", @0],
+        @[@"Qui a écrit « Je pense, donc je suis » ?", @"Freud", @"Descartes", @"Sartre", @1],
+        @[@"Qui est un fondateur de la Négritude ?", @"Aimé Césaire", @"Victor Hugo", @"Albert Camus", @0]
+    ];
+    NSArray *q = qs[arc4random_uniform((uint32_t)qs.count)];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🎯 Quiz" message:q[0] preferredStyle:UIAlertControllerStyleAlert];
+    for (NSInteger i = 0; i < 3; i++) {
+        [a addAction:[UIAlertAction actionWithTitle:q[i + 1] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            BOOL win = i == [q[4] integerValue];
+            if (win) [STORE setInteger:[STORE integerForKey:@"HamidTotalPoints"] + 5 forKey:@"HamidTotalPoints"];
+            [self.tableView reloadData];
+            [self alert:win ? @"✅ Bravo !" : @"❌ Raté" message:win ? @"+5 points" : @"Révise et réessaie."];
         }]];
     }
-    [alert addAction:[UIAlertAction actionWithTitle:@"Fermer" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [a addAction:[UIAlertAction actionWithTitle:@"Fermer" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+@end
+
+#pragma mark - Notes
+
+@interface NotesVC : UIViewController <UITextViewDelegate>
+@end
+
+@implementation NotesVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Mes notes";
+    UITextView *t = [[UITextView alloc] initWithFrame:self.view.bounds];
+    t.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    t.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    t.textContainerInset = UIEdgeInsetsMake(20, 16, 20, 16);
+    t.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    t.alwaysBounceVertical = YES;
+    t.text = [STORE stringForKey:@"HamidPersonalNotes"];
+    t.delegate = self;
+    [self.view addSubview:t];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:t action:@selector(resignFirstResponder)];
+}
+- (void)textViewDidChange:(UITextView *)t {
+    [STORE setObject:t.text forKey:@"HamidPersonalNotes"];
+}
+@end
+
+#pragma mark - Paramètres
+
+@interface SettingsVC : UITableViewController
+@end
+
+@implementation SettingsVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Paramètres";
 }
 
-- (void)openNotes {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"📝 MES NOTES RAPIDES"
-                                                                   message:@"Enregistrées hors-ligne sur ton iPhone"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.text = [[NSUserDefaults standardUserDefaults] stringForKey:@"HamidPersonalNotes"];
-        tf.placeholder = @"Écris tes formules, citations ou dates ici...";
-    }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Sauvegarder" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSString *txt = alert.textFields.firstObject.text ?: @"";
-        [[NSUserDefaults standardUserDefaults] setObject:txt forKey:@"HamidPersonalNotes"];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Annuler" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 5; }
+
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.textLabel.text = @[@"Modifier le nom", @"Modifier l'objectif", @"Modifier le conseil", @"Mode sombre", @"Remettre les points à zéro"][p.row];
+    if (p.row == 3) {
+        UISwitch *s = [UISwitch new];
+        s.on = [STORE boolForKey:@"dark"];
+        [s addTarget:self action:@selector(dark:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = s;
+    }
+    if (p.row == 4) cell.textLabel.textColor = UIColor.systemRedColor;
+    return cell;
 }
 
-- (void)openChatHamid {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"💬 COACH BAC A4"
-                                                                   message:@"Conseil du jour : En Philosophie comme en Français, structure toujours ton devoir en 3 parties (Thèse, Antithèse, Synthèse) et cite au moins deux auteurs précis par copie."
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Compris 👑" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+- (void)dark:(UISwitch *)s {
+    [STORE setBool:s.on forKey:@"dark"];
+    self.view.window.overrideUserInterfaceStyle = s.on ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 }
 
-- (void)handleSecretCrownPress:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state != UIGestureRecognizerStateBegan) return;
-    
-    UIAlertController *lock = [UIAlertController alertControllerWithTitle:@"🔒 ACCÈS PRIVÉ"
-                                                                   message:@"Entrez le code administrateur :"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [lock addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.secureTextEntry = YES;
-        tf.placeholder = @"Code secret";
-    }];
-    [lock addAction:[UIAlertAction actionWithTitle:@"Déverrouiller" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSString *code = lock.textFields.firstObject.text ?: @"";
-        if ([code isEqualToString:@"hamide"]) {
-            [self openHiddenAdminPanel];
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p {
+    [t deselectRowAtIndexPath:p animated:YES];
+    if (p.row == 3) return;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:p.row == 4 ? @"Effacer les points ?" : @"Nouveau texte" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    NSString *key = p.row < 3 ? @[@"name", @"goal", @"tip"][p.row] : nil;
+    if (key) [a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.text = [STORE stringForKey:key]; }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Valider" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        if (key) {
+            [STORE setObject:a.textFields.firstObject.text forKey:key];
+            return;
         }
-    }]];
-    [lock addAction:[UIAlertAction actionWithTitle:@"Annuler" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:lock animated:YES completion:nil];
-}
-
-- (void)openHiddenAdminPanel {
-    UIAlertController *admin = [UIAlertController alertControllerWithTitle:@"👑 ESPACE SECRET - COURS"
-                                                                   message:@"Ajouter un nouveau cours hors-ligne"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [admin addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"Matière (ex: Anglais, Histoire...)";
-    }];
-    [admin addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"Sous-titre (ex: Chapitre 1 - Grammaire)";
-    }];
-    [admin addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"Contenu complet du cours...";
-    }];
-    [admin addAction:[UIAlertAction actionWithTitle:@"➕ Publier le cours" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSString *subj = admin.textFields[0].text ?: @"";
-        NSString *subt = admin.textFields[1].text ?: @"";
-        NSString *cont = admin.textFields[2].text ?: @"";
-        if (subj.length > 0 && cont.length > 0) {
-            NSArray *colors = @[@"#F59E0B", @"#2563EB", @"#10B981", @"#8B5CF6", @"#EC4899"];
-            NSString *randColor = colors[self.coursesData.count % colors.count];
-            NSDictionary *newCourse = @{
-                @"subject": subj,
-                @"subtitle": subt.length > 0 ? subt : @"Nouveau cours",
-                @"icon": @"📚",
-                @"color": randColor,
-                @"content": cont
-            };
-            [self.coursesData addObject:newCourse];
-            [[NSUserDefaults standardUserDefaults] setObject:self.coursesData forKey:@"HamidSavedCourses"];
-            [self refreshDashboard];
+        [STORE setInteger:0 forKey:@"HamidTotalPoints"];
+        NSMutableArray *all = LoadCourses();
+        for (NSInteger i = 0; i < all.count; i++) {
+            NSMutableDictionary *c = [all[i] mutableCopy];
+            [c removeObjectForKey:@"done"];
+            all[i] = c;
         }
+        SaveCourses(all);
     }]];
-    [admin addAction:[UIAlertAction actionWithTitle:@"Fermer" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:admin animated:YES completion:nil];
+    [a addAction:[UIAlertAction actionWithTitle:@"Annuler" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+@end
+
+#pragma mark - Application (barre en bas)
+
+@interface MainViewController : UITabBarController
+@end
+
+// Vérifie si le code est encore valable (durée en heures, 0 = illimité)
+static BOOL CodeValide(NSString *code) {
+    NSDictionary *codes = @{@"hamid": @0, @"hassan": @(20 * 24), @"oumar": @24,
+                            @"abdoullay": @(30 * 24), @"kerim": @(7 * 24)};
+    NSNumber *heures = code ? codes[code] : nil;
+    if (!heures) return NO;
+    if (heures.integerValue == 0) return YES;
+    // La durée commence à la première utilisation et ne recommence jamais
+    NSString *key = [@"debut_" stringByAppendingString:code];
+    NSDate *debut = [STORE objectForKey:key];
+    if (!debut) {
+        debut = [NSDate date];
+        [STORE setObject:debut forKey:key];
+    }
+    return [[NSDate date] timeIntervalSinceDate:debut] < heures.integerValue * 3600.0;
 }
 
-- (void)dismissModal {
-    [self dismissViewControllerAnimated:YES completion:nil];
+@implementation MainViewController
+- (void)checkAccess {
+    if (CodeValide([STORE stringForKey:@"codeActif"])) return;
+    UIViewController *top = self;
+    while (top.presentedViewController) top = top.presentedViewController;
+    if ([top.title isEqualToString:@"🔒 Accès"]) return;
+
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🔒 Accès" message:@"Entre ton code. Un code expiré ne marche plus." preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.placeholder = @"Code";
+        f.secureTextEntry = YES;
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Entrer" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *code = [[a.textFields.firstObject.text lowercaseString] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        [STORE setObject:code forKey:@"codeActif"];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self checkAccess]; });
+    }]];
+    [top presentViewController:a animated:YES completion:nil];
 }
 
+- (UIViewController *)tab:(UIViewController *)vc title:(NSString *)title icon:(NSString *)icon {
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:[UIImage systemImageNamed:icon] tag:0];
+    return nav;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.tintColor = UIColor.systemOrangeColor;
+    // Revérifie au retour dans l'application et chaque minute
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(checkAccess) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(checkAccess) userInfo:nil repeats:YES];
+    self.viewControllers = @[
+        [self tab:[[HomeVC alloc] initWithStyle:UITableViewStyleInsetGrouped] title:@"Accueil" icon:@"house.fill"],
+        [self tab:[NotesVC new] title:@"Notes" icon:@"note.text"],
+        [self tab:[[SettingsVC alloc] initWithStyle:UITableViewStyleInsetGrouped] title:@"Paramètres" icon:@"gearshape.fill"]
+    ];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if ([STORE objectForKey:@"dark"] == nil) [STORE setBool:YES forKey:@"dark"];
+    self.view.window.overrideUserInterfaceStyle = [STORE boolForKey:@"dark"] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    [self checkAccess];
+}
 @end
