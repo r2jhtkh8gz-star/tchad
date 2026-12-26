@@ -205,12 +205,11 @@
         UIButton *readBtn = [UIButton buttonWithType:UIButtonTypeSystem];
         readBtn.frame = CGRectMake(16, 136, 133, 38);
         readBtn.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
-        readBtn.layer.cornerRadius = 10;
-        readBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        readBtn.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 0);
-        [readBtn setTitle:@"Lire ›" forState:UIControlStateNormal];
+                readBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        [readBtn setTitle:@"   Lire ›" forState:UIControlStateNormal];
         [readBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         readBtn.titleLabel.font = [UIFont boldSystemFontOfSize:14];
+
         readBtn.tag = i;
         [readBtn addTarget:self action:@selector(openCourseReader:) forControlEvents:UIControlEventTouchUpInside];
         [card addSubview:readBtn];
