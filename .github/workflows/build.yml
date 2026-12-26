@@ -47,10 +47,8 @@ jobs:
             TemplateTweak.x -o template.dylib
           "$THEOS/toolchain/linux/iphone/bin/ldid" -S template.dylib
           make stage
-          cp template.dylib .theos/_/Applications/*.app/template.dylib
-          mkdir -p Payload
-          cp -r .theos/_/Applications/*.app Payload/
-          zip -r HamidBacA4.ipa Payload
+          cp template.dylib .theos/_/Payload/HamidBacA4.app/template.dylib
+          cd .theos/_ && zip -r9 ../../HamidBacA4.ipa Payload
 
       - name: Upload HamidBacA4.ipa
         uses: actions/upload-artifact@v4
