@@ -1,4 +1,8 @@
 #import <UIKit/UIKit.h>
+#import <SafariServices/SafariServices.h>
+
+// Remplace par l'adresse de ta page (https obligatoire)
+#define PAGE_EN_LIGNE @"https://www.wikipedia.org"
 
 #define STORE [NSUserDefaults standardUserDefaults]
 
@@ -181,7 +185,7 @@ static void SaveCourses(NSArray *courses) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? _courses.count : 2;
+    return s == 0 ? _courses.count : 3;
 }
 
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
@@ -197,7 +201,7 @@ static void SaveCourses(NSArray *courses) {
         cell.detailTextLabel.text = c[@"subtitle"];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else {
-        cell.textLabel.text = p.row == 0 ? @"🎯  Quiz" : @"💬  Conseil du coach";
+        cell.textLabel.text = @[@"🎯  Quiz", @"💬  Conseil du coach", @"🌐  Page en ligne"][p.row];
     }
     return cell;
 }
@@ -208,6 +212,9 @@ static void SaveCourses(NSArray *courses) {
         ReaderVC *r = [ReaderVC new];
         r.index = p.row;
         [self.navigationController pushViewController:r animated:YES];
+    } else if (p.row == 2) {
+        SFSafariViewController *web = [[SFSafariViewController alloc] initWithURL:[NSURL URLWithString:PAGE_EN_LIGNE]];
+        [self presentViewController:web animated:YES completion:nil];
     } else if (p.row == 0) {
         [self quiz];
     } else {
@@ -336,24 +343,45 @@ static void SaveCourses(NSArray *courses) {
 @interface MainViewController : UITabBarController
 @end
 
-// Vérifie si le code est encore valable (durée en heures, 0 = illimité)
+#define PROJET @"hamid-chat-a27cb"
+#define CLE @"AIzaSyDbJszkCYNWefkyRbckjgyDuB24K_XnKuE"
+
+// Valable tant que la date de fin reçue de Firebase n'est pas passée
 static BOOL CodeValide(NSString *code) {
-    NSDictionary *codes = @{@"hamid": @0, @"hassan": @(20 * 24), @"oumar": @24,
-                            @"abdoullay": @(30 * 24), @"kerim": @(7 * 24)};
-    NSNumber *heures = code ? codes[code] : nil;
-    if (!heures) return NO;
-    if (heures.integerValue == 0) return YES;
-    // La durée commence à la première utilisation et ne recommence jamais
-    NSString *key = [@"debut_" stringByAppendingString:code];
-    NSDate *debut = [STORE objectForKey:key];
-    if (!debut) {
-        debut = [NSDate date];
-        [STORE setObject:debut forKey:key];
-    }
-    return [[NSDate date] timeIntervalSinceDate:debut] < heures.integerValue * 3600.0;
+    if (!code.length) return NO;
+    NSDate *fin = [STORE objectForKey:[@"fin_" stringByAppendingString:code]];
+    return fin && fin.timeIntervalSinceNow > 0;
+}
+
+// Lit codes/<code> dans Firestore. Sans Internet, on garde la dernière date connue.
+static void VerifierEnLigne(NSString *code, void (^suite)(void)) {
+    NSString *id_ = [code stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet];
+    if (!id_.length) { suite(); return; }
+    NSString *url = [NSString stringWithFormat:@"https://firestore.googleapis.com/v1/projects/%@/databases/(default)/documents/codes/%@?key=%@", PROJET, id_, CLE];
+    [[NSURLSession.sharedSession dataTaskWithURL:[NSURL URLWithString:url] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+        NSInteger statut = [(NSHTTPURLResponse *)r statusCode];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *key = [@"fin_" stringByAppendingString:code];
+            if (statut == 404) [STORE removeObjectForKey:key]; // code supprimé
+            if (statut == 200 && data) {
+                NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                NSString *texte = json[@"fields"][@"fin"][@"timestampValue"];
+                NSISO8601DateFormatter *f = [NSISO8601DateFormatter new];
+                NSDate *fin = texte.length >= 19 ? [f dateFromString:[[texte substringToIndex:19] stringByAppendingString:@"Z"]] : nil;
+                if (fin) [STORE setObject:fin forKey:key];
+                else [STORE removeObjectForKey:key];
+            }
+            suite();
+        });
+    }] resume];
 }
 
 @implementation MainViewController
+- (void)verify {
+    NSString *code = [STORE stringForKey:@"codeActif"];
+    VerifierEnLigne(code ?: @"", ^{ [self checkAccess]; });
+}
+
 - (void)checkAccess {
     if (CodeValide([STORE stringForKey:@"codeActif"])) return;
     UIViewController *top = self;
@@ -368,7 +396,7 @@ static BOOL CodeValide(NSString *code) {
     [a addAction:[UIAlertAction actionWithTitle:@"Entrer" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         NSString *code = [[a.textFields.firstObject.text lowercaseString] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         [STORE setObject:code forKey:@"codeActif"];
-        dispatch_async(dispatch_get_main_queue(), ^{ [self checkAccess]; });
+        [self verify];
     }]];
     [top presentViewController:a animated:YES completion:nil];
 }
@@ -383,8 +411,8 @@ static BOOL CodeValide(NSString *code) {
     [super viewDidLoad];
     self.view.tintColor = UIColor.systemOrangeColor;
     // Revérifie au retour dans l'application et chaque minute
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(checkAccess) name:UIApplicationDidBecomeActiveNotification object:nil];
-    [NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(checkAccess) userInfo:nil repeats:YES];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(verify) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(verify) userInfo:nil repeats:YES];
     self.viewControllers = @[
         [self tab:[[HomeVC alloc] initWithStyle:UITableViewStyleInsetGrouped] title:@"Accueil" icon:@"house.fill"],
         [self tab:[NotesVC new] title:@"Notes" icon:@"note.text"],
@@ -396,6 +424,6 @@ static BOOL CodeValide(NSString *code) {
     [super viewDidAppear:animated];
     if ([STORE objectForKey:@"dark"] == nil) [STORE setBool:YES forKey:@"dark"];
     self.view.window.overrideUserInterfaceStyle = [STORE boolForKey:@"dark"] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-    [self checkAccess];
+    [self verify];
 }
 @end
