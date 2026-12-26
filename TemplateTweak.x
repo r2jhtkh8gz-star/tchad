@@ -4,7 +4,12 @@
 #import <Photos/Photos.h>
 #import <QuartzCore/QuartzCore.h>
 #import <mach/mach.h>
-#import <mach/mach_vm.h>
+
+
+extern kern_return_t mach_vm_region(vm_map_t target_task, mach_vm_address_t *address, mach_vm_size_t *size, vm_region_flavor_t flavor, vm_region_info_t info, mach_msg_type_number_t *infoCnt, mach_port_t *object_name);
+extern kern_return_t mach_vm_read_overwrite(vm_map_t target_task, mach_vm_address_t address, mach_vm_size_t size, mach_vm_address_t data, mach_vm_size_t *outsize);
+extern kern_return_t mach_vm_write(vm_map_t target_task, mach_vm_address_t address, vm_offset_t data, mach_msg_type_number_t dataCnt);
+
 
 // Zone modifiée hors-ligne par ton application Dylib Factory
 static char kConfigSlot[1024] = "CFG_START|TITLE=ALL-IN-ONE VIP|BTN=VIP|COLOR=gold|VIP=1|CODES=Hamid:0,Max:120,Hassan:1440,Oumar:60,Abdoullay:2880,Tougoud:10,Kerim:43200|VIDEO=1|FPS=1|AD=1|SCAN=1|GTA=1|AIM=1|SPEED=1|CFG_END";
