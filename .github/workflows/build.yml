@@ -13,18 +13,25 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Theos on Linux
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y zip unzip git curl fakeroot xz-utils
-          GH="https://github.com"
-          git clone --recursive "$GH/theos/theos.git" "$HOME/theos"
+          sudo apt-get install -y clang llvm lld zip unzip git curl fakeroot
+          gh repo clone theos/theos "$HOME/theos" -- --recursive
           mkdir -p "$HOME/theos/sdks"
-          curl -sL "$GH/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
-          unzip -q sdks.zip
-          cp -r sdks-master/*.sdk "$HOME/theos/sdks/"
-          mkdir -p "$HOME/theos/toolchain/linux/iphone"
-          curl -sL "$GH/sbingner/llvm-project/releases/latest/download/linux-arm64-toolchain.tar.xz" -o tc.tar.xz || curl -sL "$GH/ProcursusTeam/toolchain/releases/latest/download/iOS-toolchain-linux.tar.xz" -o tc.tar.xz
-          tar -xJf tc.tar.xz -C "$HOME/theos/toolchain/linux/iphone" --strip-components=1 || tar -xJf tc.tar.xz -C "$HOME/theos/toolchain/linux/iphone"
+          gh repo clone theos/sdks sdks-tmp -- --depth 1
+          cp -r sdks-tmp/*.sdk "$HOME/theos/sdks/"
+          mkdir -p "$HOME/theos/toolchain/linux/iphone/bin"
+          for tool in clang clang++ ld lld ld64.lld ar ranlib strip lipo; do
+            BIN_PATH=$(which $tool || which llvm-$tool || true)
+            if [ -n "$BIN_PATH" ]; then
+              ln -sf "$BIN_PATH" "$HOME/theos/toolchain/linux/iphone/bin/$tool"
+            fi
+          done
+          ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld"
+          gh release download -R ProcursusTeam/ldid -p "*linux_x86_64*" -O "$HOME/theos/toolchain/linux/iphone/bin/ldid"
+          chmod +x "$HOME/theos/toolchain/linux/iphone/bin/ldid"
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Build & Package IPA
