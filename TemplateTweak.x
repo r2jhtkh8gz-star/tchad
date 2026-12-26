@@ -21,6 +21,7 @@ static char kConfigSlot[1024] = "CFG_START|TITLE=ALL-IN-ONE VIP|BTN=VIP|COLOR=go
 + (NSInteger)validateAndActivateVipCode:(NSString *)code;
 + (NSTimeInterval)remainingVipSeconds;
 + (void)launchFloatingButton;
++ (void)buildMenuModules;
 + (void)toggleMainMenu;
 @end
 
