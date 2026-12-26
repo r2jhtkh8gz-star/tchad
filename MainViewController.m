@@ -1,434 +1,422 @@
 #import <UIKit/UIKit.h>
-#import <SafariServices/SafariServices.h>
 
-// Remplace par l'adresse de ta page (https obligatoire)
-#define PAGE_EN_LIGNE @"https://www.wikipedia.org"
+@interface MainViewController : UIViewController <UITableViewDelegate, UITableViewDataSource>
+@property (strong, nonatomic) UIScrollView *createTabView;
+@property (strong, nonatomic) UIView *libraryTabView;
+@property (strong, nonatomic) UILabel *navTitleLabel;
+@property (strong, nonatomic) UILabel *badgeCountLabel;
+@property (strong, nonatomic) UIButton *tabCreateBtn;
+@property (strong, nonatomic) UIButton *tabLibraryBtn;
 
-#define STORE [NSUserDefaults standardUserDefaults]
+@property (strong, nonatomic) UITextField *nameField;
+@property (strong, nonatomic) UITextField *titleField;
+@property (strong, nonatomic) UITextField *codesField;
+@property (strong, nonatomic) UISegmentedControl *presetSeg;
+@property (strong, nonatomic) UISegmentedControl *colorSeg;
 
-static NSString *const kCourses = @"HamidSavedCourses";
+@property (strong, nonatomic) UISwitch *socialStyleSwitch;
+@property (strong, nonatomic) UISwitch *vipSwitch;
+@property (strong, nonatomic) UISwitch *videoSwitch;
+@property (strong, nonatomic) UISwitch *fpsSwitch;
+@property (strong, nonatomic) UISwitch *scanSwitch;
+@property (strong, nonatomic) UISwitch *gtaSwitch;
 
-// Texte modifiable (ou texte par défaut)
-static NSString *Txt(NSString *key, NSString *def) {
-    NSString *v = [STORE stringForKey:key];
-    return v.length ? v : def;
-}
-
-static NSMutableArray *LoadCourses(void) {
-    NSArray *saved = [STORE arrayForKey:kCourses];
-    if (saved) return [saved mutableCopy];
-    return [@[
-        @{@"subject": @"Philosophie", @"subtitle": @"La conscience", @"icon": @"🧠",
-          @"content": @"La conscience est la connaissance qu'a le sujet de lui-même et du monde.\n\nDescartes : « Je pense, donc je suis. »\n\nFreud : le Ça, le Moi et le Surmoi."},
-        @{@"subject": @"Français", @"subtitle": @"La Négritude", @"icon": @"📖",
-          @"content": @"Mouvement né dans les années 1930 (Césaire, Senghor, Damas) pour valoriser l'identité et la culture noires."},
-        @{@"subject": @"Histoire-Géo", @"subtitle": @"2e Guerre mondiale et Tchad", @"icon": @"🏛️",
-          @"content": @"En août 1940, sous l'impulsion de Félix Éboué, le Tchad se rallie à la France Libre."}
-    ] mutableCopy];
-}
-
-static void SaveCourses(NSArray *courses) {
-    [STORE setObject:courses forKey:kCourses];
-}
-
-#pragma mark - Ajouter / modifier un cours
-
-@interface EditorVC : UIViewController
-@property (nonatomic) NSInteger index; // -1 = nouveau cours
+@property (strong, nonatomic) UITableView *tableView;
+@property (strong, nonatomic) NSMutableArray<NSURL *> *generatedFiles;
 @end
 
-@implementation EditorVC {
-    UITextField *_subject, *_subtitle, *_icon;
-    UITextView *_content;
-}
+@implementation MainViewController
 
-- (UITextField *)field:(NSString *)placeholder {
-    UITextField *f = [UITextField new];
-    f.placeholder = placeholder;
-    f.borderStyle = UITextBorderStyleRoundedRect;
-    [f.heightAnchor constraintEqualToConstant:44].active = YES;
-    return f;
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = self.index < 0 ? @"Nouveau cours" : @"Modifier";
-    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Enregistrer" style:UIBarButtonItemStyleDone target:self action:@selector(save)];
+    self.view.backgroundColor = [UIColor blackColor];
+    self.generatedFiles = [NSMutableArray array];
 
-    _subject = [self field:@"Matière"];
-    _subtitle = [self field:@"Titre du chapitre"];
-    _icon = [self field:@"Emoji (ex : 📚)"];
-    _content = [UITextView new];
-    _content.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    _content.layer.cornerRadius = 10;
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    CGFloat topH = 96;
+    CGFloat tabBarH = 82;
 
-    if (self.index >= 0) {
-        NSDictionary *c = LoadCourses()[self.index];
-        _subject.text = c[@"subject"];
-        _subtitle.text = c[@"subtitle"];
-        _icon.text = c[@"icon"];
-        _content.text = c[@"content"];
-    }
+    // 1. Barre de Navigation Supérieure (Style App Native iOS)
+    UIView *navBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, topH)];
+    navBar.backgroundColor = [UIColor colorWithRed:0.07 green:0.07 blue:0.09 alpha:1.0];
+    [self.view addSubview:navBar];
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_subject, _subtitle, _icon, _content]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 12;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
-    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:g.topAnchor constant:16],
-        [stack.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
-        [stack.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
-        [stack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12]
-    ]];
+    self.navTitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 50, w - 120, 34)];
+    self.navTitleLabel.text = @"Dylib Studio";
+    self.navTitleLabel.textColor = [UIColor whiteColor];
+    self.navTitleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+    [navBar addSubview:self.navTitleLabel];
+
+    self.badgeCountLabel = [[UILabel alloc] initWithFrame:CGRectMake(w - 96, 55, 76, 26)];
+    self.badgeCountLabel.backgroundColor = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:0.18];
+    self.badgeCountLabel.textColor = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0];
+    self.badgeCountLabel.font = [UIFont boldSystemFontOfSize:12];
+    self.badgeCountLabel.textAlignment = NSTextAlignmentCenter;
+    self.badgeCountLabel.layer.cornerRadius = 13;
+    self.badgeCountLabel.clipsToBounds = YES;
+    self.badgeCountLabel.text = @"0 Dylib";
+    [navBar addSubview:self.badgeCountLabel];
+
+    // 2. Onglet 1 : Écran de Création (Cartes groupées iOS)
+    self.createTabView = [[UIScrollView alloc] initWithFrame:CGRectMake(0, topH, w, h - topH - tabBarH)];
+    self.createTabView.showsVerticalScrollIndicator = NO;
+    [self.view addSubview:self.createTabView];
+
+    // 3. Onglet 2 : Bibliothèque des Dylibs générés
+    self.libraryTabView = [[UIView alloc] initWithFrame:CGRectMake(0, topH, w, h - topH - tabBarH)];
+    self.libraryTabView.hidden = YES;
+    [self.view addSubview:self.libraryTabView];
+
+    self.tableView = [[UITableView alloc] initWithFrame:self.libraryTabView.bounds style:UITableViewStyleInsetGrouped];
+    self.tableView.backgroundColor = [UIColor blackColor];
+    self.tableView.delegate = self;
+    self.tableView.dataSource = self;
+    [self.libraryTabView addSubview:self.tableView];
+
+    // 4. Barre d'Onglets Inférieure Native (Tab Bar iOS)
+    UIView *tabBar = [[UIView alloc] initWithFrame:CGRectMake(0, h - tabBarH, w, tabBarH)];
+    tabBar.backgroundColor = [UIColor colorWithRed:0.08 green:0.08 blue:0.10 alpha:1.0];
+    UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 0.5)];
+    sep.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.15];
+    [tabBar addSubview:sep];
+    [self.view addSubview:tabBar];
+
+    self.tabCreateBtn = [self makeTabButton:@"Créer Dylib" symbol:@"hammer.fill" frame:CGRectMake(0, 6, w/2.0, 52) tag:0];
+    self.tabLibraryBtn = [self makeTabButton:@"Mes Dylibs" symbol:@"folder.fill" frame:CGRectMake(w/2.0, 6, w/2.0, 52) tag:1];
+    [tabBar addSubview:self.tabCreateBtn];
+    [tabBar addSubview:self.tabLibraryBtn];
+
+    [self buildCreateCardsWithWidth:w];
+    [self selectTab:0];
+    [self reloadFiles];
 }
 
-- (void)save {
-    if (!_subject.text.length || !_content.text.length) {
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Cours incomplet" message:@"Écris la matière et le texte du cours." preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:a animated:YES completion:nil];
+// BLOC 2 : Navigation entre les onglets & Cartes Groupées Natives iOS
+- (UIButton *)makeTabButton:(NSString *)title symbol:(NSString *)sf frame:(CGRect)f tag:(NSInteger)tag {
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+    btn.frame = f;
+    btn.tag = tag;
+    [btn addTarget:self action:@selector(onTabTapped:) forControlEvents:UIControlEventTouchUpInside];
+
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold];
+        UIImage *img = [UIImage systemImageNamed:sf withConfiguration:cfg];
+        UIImageView *iv = [[UIImageView alloc] initWithImage:img];
+        iv.tag = 10;
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.frame = CGRectMake((f.size.width - 26)/2.0, 4, 26, 24);
+        [btn addSubview:iv];
+    }
+
+    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(0, 30, f.size.width, 16)];
+    lbl.tag = 11;
+    lbl.text = title;
+    lbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    lbl.textAlignment = NSTextAlignmentCenter;
+    [btn addSubview:lbl];
+    return btn;
+}
+
+- (void)onTabTapped:(UIButton *)sender {
+    [self selectTab:sender.tag];
+}
+
+- (void)selectTab:(NSInteger)index {
+    UIColor *gold = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0];
+    UIColor *gray = [UIColor colorWithWhite:0.55 alpha:1.0];
+
+    self.createTabView.hidden = (index != 0);
+    self.libraryTabView.hidden = (index != 1);
+    self.navTitleLabel.text = (index == 0) ? @"Dylib Studio" : @"Mes Dylibs";
+
+    for (UIButton *b in @[self.tabCreateBtn, self.tabLibraryBtn]) {
+        BOOL active = (b.tag == index);
+        ((UIImageView *)[b viewWithTag:10]).tintColor = active ? gold : gray;
+        ((UILabel *)[b viewWithTag:11]).textColor = active ? gold : gray;
+    }
+    if (index == 1) [self reloadFiles];
+}
+
+- (void)buildCreateCardsWithWidth:(CGFloat)w {
+    CGFloat pad = 16;
+    CGFloat cw = w - (pad * 2);
+    CGFloat y = 14;
+    UIColor *gold = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0];
+
+    // Section 1 : Profil rapide en 1 clic
+    [self addSectionTitle:@"PROFIL RAPIDE" y:&y width:cw];
+    UIView *presetCard = [self makeCardWithFrame:CGRectMake(pad, y, cw, 52)];
+    self.presetSeg = [[UISegmentedControl alloc] initWithItems:@[@"Réseaux", @"Jeux", @"GTA", @"Tout-en-Un"]];
+    self.presetSeg.frame = CGRectMake(8, 8, cw - 16, 36);
+    self.presetSeg.selectedSegmentIndex = 0;
+    self.presetSeg.selectedSegmentTintColor = gold;
+    [self.presetSeg setTitleTextAttributes:@{NSForegroundColorAttributeName: [UIColor blackColor]} forState:UIControlStateSelected];
+    [self.presetSeg setTitleTextAttributes:@{NSForegroundColorAttributeName: [UIColor whiteColor]} forState:UIControlStateNormal];
+    [self.presetSeg addTarget:self action:@selector(onPresetChanged:) forControlEvents:UIControlEventValueChanged];
+    [presetCard addSubview:self.presetSeg];
+    y += 66;
+
+    // Section 2 : Identité & Couleur
+    [self addSectionTitle:@"IDENTITÉ DU DYLIB" y:&y width:cw];
+    UIView *idCard = [self makeCardWithFrame:CGRectMake(pad, y, cw, 188)];
+    self.nameField  = [self addCardInput:idCard row:0 width:cw symbol:@"doc.badge.gearshape.fill" color:[UIColor systemBlueColor] placeholder:@"Nom fichier" text:@"TikTok_VIP"];
+    self.titleField = [self addCardInput:idCard row:1 width:cw symbol:@"sparkles" color:[UIColor systemPurpleColor] placeholder:@"Titre du menu" text:@"BAGOU SOCIAL VIP"];
+    self.codesField = [self addCardInput:idCard row:2 width:cw symbol:@"key.fill" color:[UIColor systemOrangeColor] placeholder:@"Codes VIP" text:@"Hamid:0,Max:120,Hassan:1440"];
+
+    self.colorSeg = [[UISegmentedControl alloc] initWithItems:@[@"Or", @"Cyan", @"Émeraude", @"Rouge"]];
+    self.colorSeg.frame = CGRectMake(12, 142, cw - 24, 34);
+    self.colorSeg.selectedSegmentIndex = 0;
+    [idCard addSubview:self.colorSeg];
+    y += 204;
+
+    // Section 3 : Modules & Fonctions avec icônes Apple colorées
+    [self addSectionTitle:@"MODULES INTÉGRÉS" y:&y width:cw];
+    UIView *modCard = [self makeCardWithFrame:CGRectMake(pad, y, cw, 6 * 48)];
+    self.socialStyleSwitch = [self addCardSwitch:modCard row:0 width:cw symbol:@"square.stack.3d.up.fill" color:[UIColor systemIndigoColor] title:@"Design Réseaux (Verre iOS)" on:YES];
+    self.vipSwitch         = [self addCardSwitch:modCard row:1 width:cw symbol:@"lock.shield.fill" color:[UIColor systemOrangeColor] title:@"Sécurité Code VIP" on:YES];
+    self.videoSwitch       = [self addCardSwitch:modCard row:2 width:cw symbol:@"arrow.down.to.line.circle.fill" color:[UIColor systemGreenColor] title:@"Vidéo -> Galerie Photos" on:YES];
+    self.fpsSwitch         = [self addCardSwitch:modCard row:3 width:cw symbol:@"bolt.fill" color:[UIColor systemYellowColor] title:@"120 FPS + Double Anti-Pub" on:YES];
+    self.scanSwitch        = [self addCardSwitch:modCard row:4 width:cw symbol:@"memorychip.fill" color:[UIColor systemTealColor] title:@"Scanner Mémoire RAM" on:NO];
+    self.gtaSwitch         = [self addCardSwitch:modCard row:5 width:cw symbol:@"gamecontroller.fill" color:[UIColor systemRedColor] title:@"Cheats GTA + Auto-100" on:NO];
+    y += (6 * 48) + 20;
+
+    // Bouton principal d'action natif
+    UIButton *genBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    genBtn.frame = CGRectMake(pad, y, cw, 52);
+    genBtn.backgroundColor = gold;
+    [genBtn setTitle:@"Compiler & Générer le .dylib" forState:UIControlStateNormal];
+    [genBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    genBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    genBtn.layer.cornerRadius = 14;
+    [genBtn addTarget:self action:@selector(generateDylibOffline) forControlEvents:UIControlEventTouchUpInside];
+    [self.createTabView addSubview:genBtn];
+
+    self.createTabView.contentSize = CGSizeMake(w, y + 76);
+}
+
+// BLOC 3 : Composants natifs des cartes iOS & Profils automatiques
+- (void)addSectionTitle:(NSString *)title y:(CGFloat *)y width:(CGFloat)w {
+    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(24, *y, w - 16, 18)];
+    lbl.text = title;
+    lbl.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    lbl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [self.createTabView addSubview:lbl];
+    *y += 24;
+}
+
+- (UIView *)makeCardWithFrame:(CGRect)f {
+    UIView *card = [[UIView alloc] initWithFrame:f];
+    card.backgroundColor = [UIColor colorWithRed:0.11 green:0.11 blue:0.13 alpha:1.0];
+    card.layer.cornerRadius = 14;
+    [self.createTabView addSubview:card];
+    return card;
+}
+
+- (UIView *)badgeIcon:(NSString *)sf color:(UIColor *)c frame:(CGRect)f {
+    UIView *box = [[UIView alloc] initWithFrame:f];
+    box.backgroundColor = c;
+    box.layer.cornerRadius = 7;
+    if (@available(iOS 13.0, *)) {
+        UIImage *img = [UIImage systemImageNamed:sf];
+        UIImageView *iv = [[UIImageView alloc] initWithImage:img];
+        iv.tintColor = [UIColor whiteColor];
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.frame = CGRectMake(5, 5, f.size.width - 10, f.size.height - 10);
+        [box addSubview:iv];
+    }
+    return box;
+}
+
+- (UITextField *)addCardInput:(UIView *)card row:(NSInteger)row width:(CGFloat)w symbol:(NSString *)sf color:(UIColor *)c placeholder:(NSString *)ph text:(NSString *)txt {
+    CGFloat y = row * 44;
+    [card addSubview:[self badgeIcon:sf color:c frame:CGRectMake(12, y + 8, 28, 28)]];
+
+    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(50, y, w - 62, 44)];
+    tf.textColor = [UIColor whiteColor];
+    tf.font = [UIFont systemFontOfSize:15];
+    tf.attributedPlaceholder = [[NSAttributedString alloc] initWithString:ph attributes:@{NSForegroundColorAttributeName: [UIColor grayColor]}];
+    tf.text = txt;
+    tf.autocorrectionType = UITextAutocorrectionTypeNo;
+    [card addSubview:tf];
+
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(50, y + 43.5, w - 50, 0.5)];
+    line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.1];
+    [card addSubview:line];
+    return tf;
+}
+
+- (UISwitch *)addCardSwitch:(UIView *)card row:(NSInteger)row width:(CGFloat)w symbol:(NSString *)sf color:(UIColor *)c title:(NSString *)title on:(BOOL)on {
+    CGFloat y = row * 48;
+    [card addSubview:[self badgeIcon:sf color:c frame:CGRectMake(12, y + 10, 28, 28)]];
+
+    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(50, y, w - 115, 48)];
+    lbl.text = title;
+    lbl.textColor = [UIColor whiteColor];
+    lbl.font = [UIFont systemFontOfSize:15];
+    [card addSubview:lbl];
+
+    UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(w - 63, y + 8.5, 51, 31)];
+    sw.on = on;
+    sw.onTintColor = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0];
+    [card addSubview:sw];
+
+    if (row < 5) {
+        UIView *line = [[UIView alloc] initWithFrame:CGRectMake(50, y + 47.5, w - 50, 0.5)];
+        line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.1];
+        [card addSubview:line];
+    }
+    return sw;
+}
+
+- (void)onPresetChanged:(UISegmentedControl *)seg {
+    NSInteger idx = seg.selectedSegmentIndex;
+    if (idx == 0) { // Réseaux Sociaux (Style Verre iOS + Vidéo Galerie + Anti-Pub)
+        self.nameField.text = @"TikTok_Social_VIP";
+        self.titleField.text = @"BAGOU SOCIAL VIP";
+        [self.socialStyleSwitch setOn:YES animated:YES];
+        [self.videoSwitch setOn:YES animated:YES];
+        [self.fpsSwitch setOn:YES animated:YES];
+        [self.scanSwitch setOn:NO animated:YES];
+        [self.gtaSwitch setOn:NO animated:YES];
+    } else if (idx == 1) { // Jeux (DLS, eFootball, PUBG, Free Fire)
+        self.nameField.text = @"GameMod_VIP";
+        self.titleField.text = @"PRO GAME MOD";
+        [self.socialStyleSwitch setOn:NO animated:YES];
+        [self.videoSwitch setOn:NO animated:YES];
+        [self.fpsSwitch setOn:YES animated:YES];
+        [self.scanSwitch setOn:YES animated:YES];
+        [self.gtaSwitch setOn:NO animated:YES];
+    } else if (idx == 2) { // GTA (San Andreas, Vice City)
+        self.nameField.text = @"GTA_Master_VIP";
+        self.titleField.text = @"GTA CHEATS VIP";
+        [self.socialStyleSwitch setOn:NO animated:YES];
+        [self.videoSwitch setOn:NO animated:YES];
+        [self.fpsSwitch setOn:YES animated:YES];
+        [self.scanSwitch setOn:YES animated:YES];
+        [self.gtaSwitch setOn:YES animated:YES];
+    } else { // Tout-en-Un (Toutes les fonctions activées)
+        self.nameField.text = @"AllInOne_VIP";
+        self.titleField.text = @"SUPER MOD ALL-IN-ONE";
+        [self.socialStyleSwitch setOn:YES animated:YES];
+        [self.videoSwitch setOn:YES animated:YES];
+        [self.fpsSwitch setOn:YES animated:YES];
+        [self.scanSwitch setOn:YES animated:YES];
+        [self.gtaSwitch setOn:YES animated:YES];
+    }
+}
+
+// BLOC 4 : Génération hors-ligne, Bibliothèque native & Partage
+- (void)generateDylibOffline {
+    [self.view endEditing:YES];
+    NSString *tplPath = [[NSBundle mainBundle] pathForResource:@"template" ofType:@"dylib"];
+    if (!tplPath) {
+        [self showAlert:@"Fichier manquant" message:@"template.dylib n'a pas été trouvé dans le paquet de l'application."];
         return;
     }
-    NSMutableArray *all = LoadCourses();
-    NSMutableDictionary *c = self.index < 0 ? [NSMutableDictionary new] : [all[self.index] mutableCopy];
-    c[@"subject"] = _subject.text;
-    c[@"subtitle"] = _subtitle.text ?: @"";
-    c[@"icon"] = _icon.text.length ? _icon.text : @"📚";
-    c[@"content"] = _content.text;
-    if (self.index < 0) [all addObject:c]; else all[self.index] = c;
-    SaveCourses(all);
-    [self.navigationController popViewControllerAnimated:YES];
-}
-@end
 
-#pragma mark - Lire un cours
-
-@interface ReaderVC : UIViewController
-@property (nonatomic) NSInteger index;
-@end
-
-@implementation ReaderVC {
-    UITextView *_text;
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    _text = [[UITextView alloc] initWithFrame:self.view.bounds];
-    _text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _text.editable = NO;
-    _text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    _text.textContainerInset = UIEdgeInsetsMake(20, 16, 20, 16);
-    [self.view addSubview:_text];
-    self.navigationItem.rightBarButtonItems = @[
-        [[UIBarButtonItem alloc] initWithTitle:@"Modifier" style:UIBarButtonItemStylePlain target:self action:@selector(edit)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Terminé ✅" style:UIBarButtonItemStyleDone target:self action:@selector(finish)]
-    ];
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    NSDictionary *c = LoadCourses()[self.index];
-    self.title = c[@"subject"];
-    _text.text = c[@"content"];
-}
-
-- (void)edit {
-    EditorVC *e = [EditorVC new];
-    e.index = self.index;
-    [self.navigationController pushViewController:e animated:YES];
-}
-
-- (void)finish {
-    NSMutableArray *all = LoadCourses();
-    NSMutableDictionary *c = [all[self.index] mutableCopy];
-    if (![c[@"done"] boolValue]) { // +10 points une seule fois
-        c[@"done"] = @YES;
-        all[self.index] = c;
-        SaveCourses(all);
-        [STORE setInteger:[STORE integerForKey:@"HamidTotalPoints"] + 10 forKey:@"HamidTotalPoints"];
+    NSMutableData *binData = [NSMutableData dataWithContentsOfFile:tplPath];
+    NSData *marker = [@"CFG_START|" dataUsingEncoding:NSUTF8StringEncoding];
+    NSRange found = [binData rangeOfData:marker options:0 range:NSMakeRange(0, binData.length)];
+    if (found.location == NSNotFound) {
+        [self showAlert:@"Erreur moteur" message:@"Signature CFG_START introuvable dans template.dylib."];
+        return;
     }
-    [self.navigationController popViewControllerAnimated:YES];
+
+    NSArray *colors = @[@"gold", @"cyan", @"emerald", @"red"];
+    NSString *color = colors[self.colorSeg.selectedSegmentIndex];
+    NSString *newCfg = [NSString stringWithFormat:@"CFG_START|TITLE=%@|BTN=VIP|COLOR=%@|SOCIAL=%d|VIP=%d|CODES=%@|VIDEO=%d|FPS=%d|AD=%d|SCAN=%d|GTA=%d|AIM=1|SPEED=1|CFG_END",
+                        self.titleField.text, color, self.socialStyleSwitch.on, self.vipSwitch.on, self.codesField.text,
+                        self.videoSwitch.on, self.fpsSwitch.on, self.fpsSwitch.on, self.scanSwitch.on, self.gtaSwitch.on];
+
+    NSMutableData *patch = [NSMutableData dataWithLength:1024];
+    NSData *strBytes = [newCfg dataUsingEncoding:NSUTF8StringEncoding];
+    NSUInteger copyLen = MIN(strBytes.length, 1023);
+    [patch replaceBytesInRange:NSMakeRange(0, copyLen) withBytes:strBytes.bytes];
+    [binData replaceBytesInRange:NSMakeRange(found.location, 1024) withBytes:patch.bytes];
+
+    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+    NSString *cleanName = [self.nameField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (cleanName.length == 0) cleanName = @"CustomDylib";
+    if (![cleanName hasSuffix:@".dylib"]) cleanName = [cleanName stringByAppendingString:@".dylib"];
+
+    NSString *outPath = [docs stringByAppendingPathComponent:cleanName];
+    [binData writeToFile:outPath atomically:YES];
+
+    [self reloadFiles];
+    [self selectTab:1]; // Ouvre directement l'onglet "Mes Dylibs"
+    [self showAlert:@"Dylib Prêt !" message:[NSString stringWithFormat:@"%@ a été généré hors-ligne. Appuie dessus pour l'envoyer dans Scarlet ou ESign.", cleanName]];
 }
-@end
 
-#pragma mark - Accueil
-
-@interface HomeVC : UITableViewController
-@end
-
-@implementation HomeVC {
-    NSMutableArray *_courses;
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    self.navigationItem.title = Txt(@"name", @"HAMID SALAH 👑");
-    _courses = LoadCourses();
+- (void)reloadFiles {
+    [self.generatedFiles removeAllObjects];
+    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+    NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:docs error:nil];
+    for (NSString *f in items) {
+        if ([f hasSuffix:@".dylib"]) {
+            [self.generatedFiles addObject:[NSURL fileURLWithPath:[docs stringByAppendingPathComponent:f]]];
+        }
+    }
+    self.badgeCountLabel.text = [NSString stringWithFormat:@"%lu Dylib%@", (unsigned long)self.generatedFiles.count, self.generatedFiles.count > 1 ? @"s" : @""];
     [self.tableView reloadData];
 }
 
-- (void)add {
-    EditorVC *e = [EditorVC new];
-    e.index = -1;
-    [self.navigationController pushViewController:e animated:YES];
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section {
+    return self.generatedFiles.count;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
-
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? _courses.count : 3;
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)section {
+    return self.generatedFiles.count > 0 ? @"FICHIERS PRÊTS À INJECTER (APPUYER POUR EXPORTER)" : @"AUCUN DYLIB GÉNÉRÉ POUR L'INSTANT";
 }
 
-- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    if (s == 1) return @"S'entraîner";
-    return [NSString stringWithFormat:@"%@\nMes matières — ⭐ %ld points", Txt(@"goal", @"🔥 Objectif : réussir le BAC A4 !"), (long)[STORE integerForKey:@"HamidTotalPoints"]];
-}
-
-- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-    if (p.section == 0) {
-        NSDictionary *c = _courses[p.row];
-        cell.textLabel.text = [NSString stringWithFormat:@"%@  %@%@", c[@"icon"], c[@"subject"], [c[@"done"] boolValue] ? @"  ✅" : @""];
-        cell.detailTextLabel.text = c[@"subtitle"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    } else {
-        cell.textLabel.text = @[@"🎯  Quiz", @"💬  Conseil du coach", @"🌐  Page en ligne"][p.row];
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"DylibCell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"DylibCell"];
     }
+    NSURL *fileURL = self.generatedFiles[ip.row];
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:fileURL.path error:nil];
+    double kb = [attrs fileSize] / 1024.0;
+
+    cell.backgroundColor = [UIColor colorWithRed:0.11 green:0.11 blue:0.13 alpha:1.0];
+    cell.textLabel.text = fileURL.lastPathComponent;
+    cell.textLabel.textColor = [UIColor whiteColor];
+    cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"Taille : %.1f Ko • Prêt pour Scarlet / ESign", kb];
+    cell.detailTextLabel.textColor = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0];
+
+    if (@available(iOS 13.0, *)) {
+        cell.imageView.image = [UIImage systemImageNamed:@"shippingbox.fill"];
+        cell.imageView.tintColor = [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0];
+    }
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p {
-    [t deselectRowAtIndexPath:p animated:YES];
-    if (p.section == 0) {
-        ReaderVC *r = [ReaderVC new];
-        r.index = p.row;
-        [self.navigationController pushViewController:r animated:YES];
-    } else if (p.row == 2) {
-        SFSafariViewController *web = [[SFSafariViewController alloc] initWithURL:[NSURL URLWithString:PAGE_EN_LIGNE]];
-        [self presentViewController:web animated:YES completion:nil];
-    } else if (p.row == 0) {
-        [self quiz];
-    } else {
-        [self alert:@"💬 Coach" message:Txt(@"tip", @"Structure ton devoir et cite des auteurs précis.")];
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    NSURL *fileURL = self.generatedFiles[ip.row];
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[fileURL] applicationActivities:nil];
+    [self presentViewController:share animated:YES completion:nil];
+}
+
+- (void)tableView:(UITableView *)tv commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)ip {
+    if (style == UITableViewCellEditingStyleDelete) {
+        NSURL *fileURL = self.generatedFiles[ip.row];
+        [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
+        [self reloadFiles];
     }
 }
 
-- (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)p { return p.section == 0; }
-
-- (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)p {
-    [_courses removeObjectAtIndex:p.row];
-    SaveCourses(_courses);
-    [t deleteRowsAtIndexPaths:@[p] withRowAnimation:UITableViewRowAnimationAutomatic];
-}
-
-- (void)alert:(NSString *)title message:(NSString *)message {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"Continuer" style:UIAlertActionStyleDefault handler:nil]];
+- (void)showAlert:(NSString *)title message:(NSString *)msg {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
 }
 
-- (void)quiz {
-    NSArray *qs = @[
-        @[@"En quelle année le Tchad s'est-il rallié à la France Libre ?", @"1940", @"1945", @"1960", @0],
-        @[@"Qui a écrit « Je pense, donc je suis » ?", @"Freud", @"Descartes", @"Sartre", @1],
-        @[@"Qui est un fondateur de la Négritude ?", @"Aimé Césaire", @"Victor Hugo", @"Albert Camus", @0]
-    ];
-    NSArray *q = qs[arc4random_uniform((uint32_t)qs.count)];
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🎯 Quiz" message:q[0] preferredStyle:UIAlertControllerStyleAlert];
-    for (NSInteger i = 0; i < 3; i++) {
-        [a addAction:[UIAlertAction actionWithTitle:q[i + 1] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            BOOL win = i == [q[4] integerValue];
-            if (win) [STORE setInteger:[STORE integerForKey:@"HamidTotalPoints"] + 5 forKey:@"HamidTotalPoints"];
-            [self.tableView reloadData];
-            [self alert:win ? @"✅ Bravo !" : @"❌ Raté" message:win ? @"+5 points" : @"Révise et réessaie."];
-        }]];
-    }
-    [a addAction:[UIAlertAction actionWithTitle:@"Fermer" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:a animated:YES completion:nil];
-}
-@end
-
-#pragma mark - Notes
-
-@interface NotesVC : UIViewController <UITextViewDelegate>
-@end
-
-@implementation NotesVC
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.title = @"Mes notes";
-    UITextView *t = [[UITextView alloc] initWithFrame:self.view.bounds];
-    t.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    t.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    t.textContainerInset = UIEdgeInsetsMake(20, 16, 20, 16);
-    t.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    t.alwaysBounceVertical = YES;
-    t.text = [STORE stringForKey:@"HamidPersonalNotes"];
-    t.delegate = self;
-    [self.view addSubview:t];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:t action:@selector(resignFirstResponder)];
-}
-- (void)textViewDidChange:(UITextView *)t {
-    [STORE setObject:t.text forKey:@"HamidPersonalNotes"];
-}
-@end
-
-#pragma mark - Paramètres
-
-@interface SettingsVC : UITableViewController
-@end
-
-@implementation SettingsVC
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.title = @"Paramètres";
-}
-
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 5; }
-
-- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.textLabel.text = @[@"Modifier le nom", @"Modifier l'objectif", @"Modifier le conseil", @"Mode sombre", @"Remettre les points à zéro"][p.row];
-    if (p.row == 3) {
-        UISwitch *s = [UISwitch new];
-        s.on = [STORE boolForKey:@"dark"];
-        [s addTarget:self action:@selector(dark:) forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = s;
-    }
-    if (p.row == 4) cell.textLabel.textColor = UIColor.systemRedColor;
-    return cell;
-}
-
-- (void)dark:(UISwitch *)s {
-    [STORE setBool:s.on forKey:@"dark"];
-    self.view.window.overrideUserInterfaceStyle = s.on ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-}
-
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p {
-    [t deselectRowAtIndexPath:p animated:YES];
-    if (p.row == 3) return;
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:p.row == 4 ? @"Effacer les points ?" : @"Nouveau texte" message:nil preferredStyle:UIAlertControllerStyleAlert];
-    NSString *key = p.row < 3 ? @[@"name", @"goal", @"tip"][p.row] : nil;
-    if (key) [a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.text = [STORE stringForKey:key]; }];
-    [a addAction:[UIAlertAction actionWithTitle:@"Valider" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        if (key) {
-            [STORE setObject:a.textFields.firstObject.text forKey:key];
-            return;
-        }
-        [STORE setInteger:0 forKey:@"HamidTotalPoints"];
-        NSMutableArray *all = LoadCourses();
-        for (NSInteger i = 0; i < all.count; i++) {
-            NSMutableDictionary *c = [all[i] mutableCopy];
-            [c removeObjectForKey:@"done"];
-            all[i] = c;
-        }
-        SaveCourses(all);
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Annuler" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:a animated:YES completion:nil];
-}
-@end
-
-#pragma mark - Application (barre en bas)
-
-@interface MainViewController : UITabBarController
-@end
-
-#define PROJET @"hamid-chat-a27cb"
-#define CLE @"AIzaSyDbJszkCYNWefkyRbckjgyDuB24K_XnKuE"
-
-// Valable tant que la date de fin reçue de Firebase n'est pas passée
-static BOOL CodeValide(NSString *code) {
-    if (!code.length) return NO;
-    NSDate *fin = [STORE objectForKey:[@"fin_" stringByAppendingString:code]];
-    return fin && fin.timeIntervalSinceNow > 0;
-}
-
-// Lit codes/<code> dans Firestore. Sans Internet, on garde la dernière date connue.
-static void VerifierEnLigne(NSString *code, void (^suite)(void)) {
-    NSString *id_ = [code stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet];
-    if (!id_.length) { suite(); return; }
-    NSString *url = [NSString stringWithFormat:@"https://firestore.googleapis.com/v1/projects/%@/databases/(default)/documents/codes/%@?key=%@", PROJET, id_, CLE];
-    [[NSURLSession.sharedSession dataTaskWithURL:[NSURL URLWithString:url] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
-        NSInteger statut = [(NSHTTPURLResponse *)r statusCode];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSString *key = [@"fin_" stringByAppendingString:code];
-            NSString *diag = e ? @"Pas de connexion Internet." : [NSString stringWithFormat:@"Erreur Firebase %ld.", (long)statut];
-            if (statut == 403) diag = @"Erreur 403 : vérifie les Règles Firestore et clique sur Publier.";
-            if (statut == 404) diag = @"Erreur 404 : document introuvable (ou base Firestore non créée).";
-            if (statut == 404) [STORE removeObjectForKey:key]; // code supprimé
-            if (statut == 200 && data) {
-                NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-                NSString *texte = json[@"fields"][@"fin"][@"timestampValue"];
-                NSISO8601DateFormatter *f = [NSISO8601DateFormatter new];
-                NSDate *fin = texte.length >= 19 ? [f dateFromString:[[texte substringToIndex:19] stringByAppendingString:@"Z"]] : nil;
-                if (fin) [STORE setObject:fin forKey:key];
-                else [STORE removeObjectForKey:key];
-                diag = !fin ? @"Champ « fin » absent ou pas de type timestamp." : (fin.timeIntervalSinceNow > 0 ? @"" : @"Ce code est expiré.");
-            }
-            [STORE setObject:diag forKey:@"diag"];
-            suite();
-        });
-    }] resume];
-}
-
-@implementation MainViewController
-- (void)verify {
-    NSString *code = [STORE stringForKey:@"codeActif"];
-    VerifierEnLigne(code ?: @"", ^{ [self checkAccess]; });
-}
-
-- (void)checkAccess {
-    if (CodeValide([STORE stringForKey:@"codeActif"])) return;
-    UIViewController *top = self;
-    while (top.presentedViewController) top = top.presentedViewController;
-    if ([top.title isEqualToString:@"🔒 Accès"]) return;
-
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🔒 Accès" message:Txt(@"diag", @"Entre ton code.") preferredStyle:UIAlertControllerStyleAlert];
-    [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
-        f.placeholder = @"Code";
-        f.secureTextEntry = YES;
-    }];
-    [a addAction:[UIAlertAction actionWithTitle:@"Entrer" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        NSString *code = [[a.textFields.firstObject.text lowercaseString] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        [STORE setObject:code forKey:@"codeActif"];
-        [self verify];
-    }]];
-    [top presentViewController:a animated:YES completion:nil];
-}
-
-- (UIViewController *)tab:(UIViewController *)vc title:(NSString *)title icon:(NSString *)icon {
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:[UIImage systemImageNamed:icon] tag:0];
-    return nav;
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.tintColor = UIColor.systemOrangeColor;
-    // Revérifie au retour dans l'application et chaque minute
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(verify) name:UIApplicationDidBecomeActiveNotification object:nil];
-    [NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(verify) userInfo:nil repeats:YES];
-    self.viewControllers = @[
-        [self tab:[[HomeVC alloc] initWithStyle:UITableViewStyleInsetGrouped] title:@"Accueil" icon:@"house.fill"],
-        [self tab:[NotesVC new] title:@"Notes" icon:@"note.text"],
-        [self tab:[[SettingsVC alloc] initWithStyle:UITableViewStyleInsetGrouped] title:@"Paramètres" icon:@"gearshape.fill"]
-    ];
-}
-
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    if ([STORE objectForKey:@"dark"] == nil) [STORE setBool:YES forKey:@"dark"];
-    self.view.window.overrideUserInterfaceStyle = [STORE boolForKey:@"dark"] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-    [self verify];
-}
 @end
