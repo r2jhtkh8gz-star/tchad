@@ -38,7 +38,8 @@ jobs:
 
       - name: Build & Package IPA
         run: |
-          make package FINALPACKAGE=1
+          make stage
+
 
       - name: Upload HamidBacA4.ipa
         uses: actions/upload-artifact@v4
