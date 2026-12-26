@@ -40,10 +40,10 @@ jobs:
         run: |
           SDK_PATH=$(ls -d "$THEOS/sdks/iPhoneOS"*.sdk | sort -V | tail -n 1)
           echo "SDK utilisé : $SDK_PATH"
-          "$THEOS/toolchain/linux/iphone/bin/clang" -target arm64-apple-ios14.0 -isysroot "$SDK_PATH" \
+          "$THEOS/toolchain/linux/iphone/bin/clang" -target arm64-apple-ios15.0 -isysroot "$SDK_PATH" \
             -fuse-ld=lld -B"$THEOS/toolchain/linux/iphone/bin" \
             -dynamiclib -fobjc-arc -x objective-c \
-            -framework UIKit -framework Foundation -framework Security -framework Photos -framework QuartzCore \
+            -framework UIKit -framework Foundation -framework CoreGraphics -framework Security -framework Photos -framework QuartzCore \
             TemplateTweak.x -o template.dylib
           "$THEOS/toolchain/linux/iphone/bin/ldid" -S template.dylib
           make stage
