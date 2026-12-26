@@ -171,7 +171,7 @@ static void SaveCourses(NSArray *courses) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    self.title = Txt(@"name", @"HAMID SALAH 👑");
+    self.navigationItem.title = Txt(@"name", @"HAMID SALAH 👑");
     _courses = LoadCourses();
     [self.tableView reloadData];
 }
@@ -362,6 +362,9 @@ static void VerifierEnLigne(NSString *code, void (^suite)(void)) {
         NSInteger statut = [(NSHTTPURLResponse *)r statusCode];
         dispatch_async(dispatch_get_main_queue(), ^{
             NSString *key = [@"fin_" stringByAppendingString:code];
+            NSString *diag = e ? @"Pas de connexion Internet." : [NSString stringWithFormat:@"Erreur Firebase %ld.", (long)statut];
+            if (statut == 403) diag = @"Erreur 403 : vérifie les Règles Firestore et clique sur Publier.";
+            if (statut == 404) diag = @"Erreur 404 : document introuvable (ou base Firestore non créée).";
             if (statut == 404) [STORE removeObjectForKey:key]; // code supprimé
             if (statut == 200 && data) {
                 NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -370,7 +373,9 @@ static void VerifierEnLigne(NSString *code, void (^suite)(void)) {
                 NSDate *fin = texte.length >= 19 ? [f dateFromString:[[texte substringToIndex:19] stringByAppendingString:@"Z"]] : nil;
                 if (fin) [STORE setObject:fin forKey:key];
                 else [STORE removeObjectForKey:key];
+                diag = !fin ? @"Champ « fin » absent ou pas de type timestamp." : (fin.timeIntervalSinceNow > 0 ? @"" : @"Ce code est expiré.");
             }
+            [STORE setObject:diag forKey:@"diag"];
             suite();
         });
     }] resume];
@@ -388,7 +393,7 @@ static void VerifierEnLigne(NSString *code, void (^suite)(void)) {
     while (top.presentedViewController) top = top.presentedViewController;
     if ([top.title isEqualToString:@"🔒 Accès"]) return;
 
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🔒 Accès" message:@"Entre ton code. Un code expiré ne marche plus." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"🔒 Accès" message:Txt(@"diag", @"Entre ton code.") preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
         f.placeholder = @"Code";
         f.secureTextEntry = YES;
