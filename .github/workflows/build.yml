@@ -30,6 +30,8 @@ jobs:
             fi
           done
           ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld"
+                 ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld64"
+
           gh release download -R ProcursusTeam/ldid -p "*linux_x86_64*" -O "$HOME/theos/toolchain/linux/iphone/bin/ldid"
           chmod +x "$HOME/theos/toolchain/linux/iphone/bin/ldid"
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
