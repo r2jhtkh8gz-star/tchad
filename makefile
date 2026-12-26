@@ -14,6 +14,7 @@ HamidBacA4_LDFLAGS = -fuse-ld=lld
 include $(THEOS_MAKE_PATH)/application.mk
 
 after-stage::
+	cp -f Info.plist $(THEOS_STAGING_DIR)/Applications/HamidBacA4.app/Info.plist
 	mkdir -p $(THEOS_STAGING_DIR)/Payload
 	cp -r $(THEOS_STAGING_DIR)/Applications/HamidBacA4.app $(THEOS_STAGING_DIR)/Payload/
-	cd $(THEOS_STAGING_DIR) && zip -r9 HamidBacA4.ipa Payload
+	cd $(THEOS_STAGING_DIR) && rm -f HamidBacA4.ipa && zip -r9 HamidBacA4.ipa Payload
