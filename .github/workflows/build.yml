@@ -1,0 +1,29 @@
+name: Build HamidBacA4 IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Theos & ldid
+        run: |
+          brew install ldid
+          git clone --recursive https://github.com $HOME/theos
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build & Package IPA
+        run: |
+          make package FINALPACKAGE=1
+
+      - name: Upload HamidBacA4.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: HamidBacA4-IPA
+          path: .theos/_/HamidBacA4.ipa
