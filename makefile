@@ -7,6 +7,7 @@ APPLICATION_NAME = HamidBacA4
 HamidBacA4_FILES = main.m AppDelegate.m MainViewController.m
 HamidBacA4_FRAMEWORKS = UIKit Foundation CoreGraphics
 HamidBacA4_CODESIGN_FLAGS = -Sentitlements.plist
+HamidBacA4_INFO_PLIST = Info.plist
 
 include $(THEOS_MAKE_PATH)/application.mk
 
