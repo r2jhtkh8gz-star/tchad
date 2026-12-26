@@ -20,7 +20,10 @@ jobs:
           mkdir -p $HOME/theos/sdks
           curl -sL https://github.com -o sdks.zip
           unzip -q sdks.zip
-          cp -r sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/ || cp -r sdks-master/*.sdk $HOME/theos/sdks/
+          cp -r sdks-master/*.sdk $HOME/theos/sdks/
+          mkdir -p $HOME/theos/toolchain/linux/iphone/bin
+          curl -sL https://github.com -o $HOME/theos/toolchain/linux/iphone/bin/ldid
+          chmod +x $HOME/theos/toolchain/linux/iphone/bin/ldid
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Build & Package IPA
