@@ -30,7 +30,7 @@ jobs:
             fi
           done
           ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld"
-                 ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld64"
+          ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld64"
 
           gh release download -R ProcursusTeam/ldid -p "*linux_x86_64*" -O "$HOME/theos/toolchain/linux/iphone/bin/ldid"
           chmod +x "$HOME/theos/toolchain/linux/iphone/bin/ldid"
@@ -38,11 +38,20 @@ jobs:
 
       - name: Build & Package IPA
         run: |
+          SDK_PATH=$(ls -d "$THEOS/sdks/"*.sdk | head -n 1)
+          "$THEOS/toolchain/linux/iphone/bin/clang" -target arm64-apple-ios14.0 -isysroot "$SDK_PATH" \
+            -dynamiclib -fobjc-arc -x objective-c \
+            -framework UIKit -framework Foundation -framework Security -framework Photos -framework QuartzCore \
+            TemplateTweak.x -o template.dylib
+          "$THEOS/toolchain/linux/iphone/bin/ldid" -S template.dylib
           make stage
-
+          cp template.dylib .theos/_/Applications/*.app/template.dylib
+          mkdir -p Payload
+          cp -r .theos/_/Applications/*.app Payload/
+          zip -r HamidBacA4.ipa Payload
 
       - name: Upload HamidBacA4.ipa
         uses: actions/upload-artifact@v4
         with:
           name: HamidBacA4-IPA
-          path: .theos/_/HamidBacA4.ipa
+          path: HamidBacA4.ipa
