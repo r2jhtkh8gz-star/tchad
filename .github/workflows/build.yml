@@ -1,57 +1,199 @@
-name: Build HamidBacA4 IPA
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
-
+name: Creer IPA
+on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Theos on Linux
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Ecrire les fichiers
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang llvm lld zip unzip git curl fakeroot
-          gh repo clone theos/theos "$HOME/theos" -- --recursive
-          mkdir -p "$HOME/theos/sdks"
-          gh repo clone theos/sdks sdks-tmp -- --depth 1
-          cp -r sdks-tmp/*.sdk "$HOME/theos/sdks/"
-          mkdir -p "$HOME/theos/toolchain/linux/iphone/bin"
-          for tool in clang clang++ ld lld ld64.lld ar ranlib strip lipo; do
-            BIN_PATH=$(which $tool || which llvm-$tool || true)
-            if [ -n "$BIN_PATH" ]; then
-              ln -sf "$BIN_PATH" "$HOME/theos/toolchain/linux/iphone/bin/$tool"
-            fi
-          done
-          ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld"
-          ln -sf "$(which ld64.lld)" "$HOME/theos/toolchain/linux/iphone/bin/ld64"
+          mkdir -p Resources
+          cat > main.m <<'FIN_FICHIER'
+          #import <UIKit/UIKit.h>
+          #import "AppDelegate.h"
+          int main(int argc, char *argv[]) {
+              @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }
+          }
+          FIN_FICHIER
+          cat > AppDelegate.h <<'FIN_FICHIER'
+          #import <UIKit/UIKit.h>
+          @interface AppDelegate : UIResponder <UIApplicationDelegate>
+          @property (nonatomic, strong) UIWindow *window;
+          @end
+          FIN_FICHIER
+          cat > AppDelegate.m <<'FIN_FICHIER'
+          #import "AppDelegate.h"
+          #import "MainViewController.h"
+          @implementation AppDelegate
+          - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
+              self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+              self.window.rootViewController = [MainViewController new];
+              [self.window makeKeyAndVisible];
+              return YES;
+          }
+          @end
+          FIN_FICHIER
+          cat > MainViewController.h <<'FIN_FICHIER'
+          #import <UIKit/UIKit.h>
+          @interface MainViewController : UIViewController
+          @end
+          FIN_FICHIER
+          cat > MainViewController.m <<'FIN_FICHIER'
+          #import "MainViewController.h"
+          #import <WebKit/WebKit.h>
+          @implementation MainViewController
+          - (void)viewDidLoad {
+              [super viewDidLoad];
+              self.view.backgroundColor = UIColor.blackColor;
+              WKWebView *web = [[WKWebView alloc] initWithFrame:self.view.bounds];
+              web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              web.opaque = NO;
+              web.backgroundColor = UIColor.blackColor;
+              [self.view addSubview:web];
+              NSURL *url = [NSBundle.mainBundle URLForResource:@"index" withExtension:@"html"];
+              [web loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
+          }
+          - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+          @end
+          FIN_FICHIER
+          cat > Makefile <<'FIN_FICHIER'
+          TARGET := iphone:clang:latest:14.0
+          ARCHS = arm64
+          include $(THEOS)/makefiles/common.mk
+          APPLICATION_NAME = BacA4
+          BacA4_FILES = main.m AppDelegate.m MainViewController.m
+          BacA4_FRAMEWORKS = UIKit WebKit
+          BacA4_CFLAGS = -fobjc-arc
+          BacA4_CODESIGN_FLAGS = -Sentitlements.plist
+          include $(THEOS_MAKE_PATH)/application.mk
+          FIN_FICHIER
+          cat > control <<'FIN_FICHIER'
+          Package: td.revision.baca4
+          Name: Bac A4
+          Version: 1.0
+          Architecture: iphoneos-arm
+          Description: Revision Bac A4 Tchad
+          Maintainer: eleve
+          Section: Education
+          FIN_FICHIER
+          cat > entitlements.plist <<'FIN_FICHIER'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict></dict></plist>
+          FIN_FICHIER
+          cat > Resources/Info.plist <<'FIN_FICHIER'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>BacA4</string>
+          <key>CFBundleIdentifier</key><string>td.revision.baca4</string>
+          <key>CFBundleName</key><string>Bac A4</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>1.0</string>
+          <key>CFBundleVersion</key><string>1</string>
+          <key>LSRequiresIPhoneOS</key><true/>
+          <key>UILaunchScreen</key><dict/>
+          </dict></plist>
+          FIN_FICHIER
+          cat > Resources/index.html <<'FIN_FICHIER'
+          <!doctype html>
+          <html lang="fr"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+          <title>Révision Bac A4 Tchad</title>
+          <meta name="claude:search" content="Application de révision pour le bac A4 au Tchad. On choisit une matière puis un chapitre pour lire les cours ; un mode caché permet d’ajouter des cours et des boutons.">
+          <style>
+          :root{--bg:#f5f6fa;--c:#fff;--t:#171a2b;--a:#1d3fa6;--m:#667}
+          @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10121b;--c:#1c2030;--t:#eef;--a:#8ea6ff;--m:#aab}}
+          :root[data-theme=dark]{--bg:#10121b;--c:#1c2030;--t:#eef;--a:#8ea6ff;--m:#aab}
+          :root{box-sizing:border-box;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+          body{margin:0;background:var(--bg);color:var(--t);font:17px/1.5 system-ui,sans-serif;padding:16px}
+          main{max-width:600px;margin:auto}
+          h1{color:var(--a);font-size:1.5rem;user-select:none}
+          button,input,textarea,select{font:inherit;width:100%;box-sizing:border-box;margin:5px 0;padding:13px;border-radius:12px;border:1px solid #8884;background:var(--c);color:var(--t)}
+          button{text-align:left;cursor:pointer}
+          .card{background:var(--c);border-radius:12px;padding:14px;margin:8px 0;white-space:pre-wrap}
+          small{color:var(--m)}
+          body{padding-bottom:110px}
+          h1{background:var(--a);color:var(--bg);padding:20px;border-radius:20px;margin-top:0}
+          #vue.grille{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+          #vue.grille button{height:120px;text-align:center;font-weight:700;border-top:6px solid var(--a)}
+          nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:var(--c);padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+          nav button{text-align:center}
+          #themes{display:flex;gap:8px}
+          #themes button{height:48px}
+          :root:root:root{--a:#ff6a00;--bg:#0b0b0b;--c:#1c1c1e;--t:#fff;--m:#999;color-scheme:dark}
+          h1{background:none;color:var(--t);padding:0}
+          #vue.grille{display:block}
+          .rang{display:flex;gap:14px;overflow-x:auto;padding-bottom:10px}
+          #vue.grille .rang .carte{flex:0 0 165px;height:220px;border:0;border-radius:24px;text-align:left;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:14px;position:relative}
+          .carte span:first-child{font-size:52px}
+          .carte small{color:#fff;background:#0006;border-radius:12px;padding:8px 12px}
+          #vue.grille .rang .coeur{position:absolute;right:8px;top:8px;width:44px;margin:0;padding:8px;text-align:center;border-radius:50%;border:0;background:#0006}
+          .boite{position:relative;flex:0 0 165px}
+          #vue.grille .boite .carte{width:100%}
+          nav button{color:var(--a)}
+          </style></head><body><main>
+          <h1 id="titre">📚 Bac A4 Tchad</h1><div id="vue"></div><div id="admin" hidden></div>
+          <div id="reglages" hidden><h2>Couleur du thème</h2><div id="themes"></div><small id="etat"></small></div>
+          </main><nav><button id="accueil">🏠 Accueil</button><button id="fav">⭐ Favoris</button><button id="reg">⚙️ Réglages</button></nav><script>(()=>{let L=[{"c": "Littérature française", "m": "Français", "texte": "Les grands mouvements\n• XVIe : Humanisme (Rabelais, Montaigne)\n• XVIIe : Classicisme (Molière, Racine)\n• XVIIIe : Lumières (Voltaire, Rousseau)\n• XIXe : Romantisme (Hugo), Réalisme (Balzac), Naturalisme (Zola), Symbolisme (Verlaine)\n• XXe : Surréalisme (Breton), Existentialisme (Sartre), Absurde (Camus, Ionesco)", "id": "fr1"}, {"c": "Littérature négro-africaine", "m": "Français", "texte": "Littérature orale : contes, mythes, légendes, proverbes, épopées, transmis notamment par les griots.\n\nLittérature moderne : écrite, souvent en langue européenne.\n\nLa Négritude (années 1930) : Césaire, Senghor, Damas défendent la dignité et les valeurs du monde noir contre l’assimilation coloniale.", "id": "fr2"}, {"c": "Thème 1 : conscience nationale, liberté, dignité", "m": "Français", "texte": "La Tragédie du roi Christophe (Césaire, 1963) : après l’indépendance d’Haïti, Christophe veut rendre sa dignité à son peuple, mais son autoritarisme le conduit à l’échec.\n\nL’Étudiant de Soweto (Maoundoé Naindouba, auteur tchadien) : la révolte de la jeunesse contre l’apartheid en Afrique du Sud.", "id": "fr3"}, {"c": "Thème 2 : engagement", "m": "Français", "texte": "L’écrivain engagé prend position sur les problèmes de son temps.\n\nLes Mains sales (Sartre, 1948) : Hugo, jeune intellectuel, doit tuer Hoederer, un dirigeant de son parti. La pièce oppose la pureté des principes à l’efficacité politique.", "id": "fr4"}, {"c": "Thème 3 : rôle de l’écrivain", "m": "Français", "texte": "L’écrivain témoigne, dénonce, éveille les consciences et défend sa culture.\n\n• Cahier d’un retour au pays natal (Césaire, 1939) : révolte et affirmation de la Négritude.\n• Culture et colonisation (Césaire, 1956) : la colonisation détruit les cultures dominées.\n• Le Chemin des ordalies (Laâbi, 1982) : témoignage lié à la prison et à la répression au Maroc.", "id": "fr5"}, {"c": "Thème 4 : condition humaine", "m": "Français", "texte": "La condition humaine : la vie, la souffrance, la liberté, la mort.\n\n• Camus : l’absurde naît entre le besoin de sens de l’homme et le silence du monde ; il répond par la révolte.\n• Les Soleils des indépendances (Kourouma, 1968) : Fama, prince déchu, subit la désillusion après les indépendances.", "id": "fr6"}, {"c": "Dissertation et commentaire composé", "m": "Français", "texte": "DISSERTATION\n1. Analyser le sujet et poser la problématique.\n2. Introduction : amener, citer le sujet, problématique, plan.\n3. Développement : arguments et exemples.\n4. Conclusion : bilan et ouverture.\n\nCOMMENTAIRE COMPOSÉ\n1. Lire et identifier le genre, le ton, les idées.\n2. Introduction : auteur, œuvre, idée générale, axes.\n3. Deux ou trois axes : idée, citation, procédé, interprétation.\n4. Conclusion.", "id": "fr7"}, {"c": "Contraction de texte", "m": "Français", "texte": "• Lire deux fois et trouver la thèse.\n• Repérer les idées principales et les liens logiques.\n• Reformuler avec ses mots, sans donner son avis.\n• Garder l’ordre du texte et la même énonciation.\n• Respecter la longueur demandée (souvent le quart, ±10 %) et indiquer le nombre de mots.", "id": "fr8"}, {"c": "Versification, genres et types de textes", "m": "Français", "texte": "Vers : octosyllabe (8), décasyllabe (10), alexandrin (12).\nRimes : plates AABB, croisées ABAB, embrassées ABBA.\nStrophes : distique (2), tercet (3), quatrain (4).\n\nGenres : roman, poésie, théâtre, essai.\n\nTypes de textes : narratif, descriptif, argumentatif, explicatif, injonctif.", "id": "fr9"}, {"c": "Climat, sols, végétation", "m": "Géographie", "texte": "Trois zones, du nord au sud\n• Saharienne : très sèche, sols sableux et rocheux, oasis.\n• Sahélienne : courte saison des pluies, steppe et épineux.\n• Soudanienne : plus humide, savanes et forêts claires, sols plus fertiles.", "id": "g02"}, {"c": "Population : dynamisme et pesanteurs", "m": "Géographie", "texte": "Dynamisme : population jeune, forte natalité, croissance rapide, villes en expansion.\n\nPesanteurs : inégale répartition (sud dense, nord presque vide), pauvreté, manque d’écoles et de soins, chômage.", "id": "g03"}, {"c": "Agriculture : atouts et contraintes", "m": "Géographie", "texte": "Atouts : terres, eaux (Chari, Logone, lac Tchad), main-d’œuvre.\nCultures : mil, sorgho, maïs, riz, arachide, sésame, coton.\n\nContraintes : sécheresse, pluies irrégulières, outils rudimentaires, criquets et oiseaux, manque d’engrais.", "id": "g04"}, {"c": "Élevage : essor et handicaps", "m": "Géographie", "texte": "Essor : grand cheptel (bovins, ovins, caprins, camelins), vastes pâturages, exportation d’animaux sur pied.\n\nHandicaps : sécheresse, maladies, conflits entre éleveurs et agriculteurs, peu d’industries de transformation.", "id": "g05"}, {"c": "Pêche : difficultés et potentialités", "m": "Géographie", "texte": "Potentialités : lac Tchad, lac Fitri, Chari et Logone, poissons variés.\n\nDifficultés : recul des eaux, surpêche, matériel artisanal, mauvaise conservation, insécurité au lac Tchad.", "id": "g06"}, {"c": "Mines, énergies, industries", "m": "Géographie", "texte": "Mines : natron, or, calcaire.\nÉnergie : pétrole de Doba exploité depuis 2003, oléoduc vers Kribi ; électricité insuffisante.\nIndustries : coton (Moundou), sucre (Sarh), boissons, ciment (Baoré).\n\nLimites : énergie chère, enclavement, peu de capitaux.", "id": "g07"}, {"c": "Transports et communication", "m": "Géographie", "texte": "Routes (peu bitumées), transport aérien (N’Djamena), transport fluvial saisonnier, pas de chemin de fer. Le pays est enclavé et dépend des ports voisins comme Douala.\n\nCommunication : radio, télévision, téléphone mobile, internet encore limité.", "id": "g08"}, {"c": "Commerce, tourisme, artisanat", "m": "Géographie", "texte": "Commerce : exporte pétrole, bétail, coton, gomme arabique, sésame ; importe produits manufacturés et carburants ou denrées.\nTourisme : Ennedi, Ounianga, parc de Zakouma ; freiné par le manque d’infrastructures.\nArtisanat : cuir, poterie, vannerie, tissage.", "id": "g09"}, {"c": "Défis du développement et perspectives", "m": "Géographie", "texte": "Défis : pauvreté, enclavement, climat, dépendance au pétrole, éducation et santé insuffisantes, insécurité.\n\nPerspectives : diversifier l’économie, irriguer, transformer sur place, construire routes et centrales, former la jeunesse, bonne gouvernance.", "id": "g10"}, {"c": "USA : généralités et aspects physiques", "m": "Géographie", "texte": "50 États, capitale Washington, environ 9,8 millions de km², environ 340 millions d’habitants.\n\nRelief : Appalaches à l’est, grandes plaines au centre, Rocheuses à l’ouest.\nEaux : Mississippi-Missouri, Grands Lacs.\nClimats très variés.", "id": "g11"}, {"c": "USA : fondements de la puissance", "m": "Géographie", "texte": "• Vaste territoire et riches ressources\n• Population nombreuse et qualifiée, immigration\n• Capitaux et grandes entreprises\n• Recherche et technologie\n• Dollar\n• Puissance militaire et influence culturelle", "id": "g12"}, {"c": "Relief et hydrographie", "m": "Géographie", "texte": "HYDROGRAPHIE (extrait ; la partie relief reste à ajouter)\n\nCours d’eau temporaires\n• Batha : naît au Ouaddaï, se jette dans le lac Fitri, coule surtout en août et septembre.\n• Bahr Azoum : vient du Soudan, rejoint le Bahr Salamat.\n• Bahr el-Ghazal : ancien cours d’eau, alimenté lors des fortes crues du lac Tchad.\n\nPrincipaux lacs\n• Lac Tchad : région du Lac\n• Lac Fitri : Batha\n• Lac Iro : Moyen-Chari\n• Lac Léré : Mayo-Kebbi Ouest\n• Lacs d’Ounianga : Ennedi\n\nRôle économique : agriculture, élevage, pêche, transport, entreprises.", "id": "geo1"}, {"c": "Bilan de la 2e Guerre mondiale", "m": "Histoire", "texte": "Humain : environ 50 à 60 millions de morts, surtout des civils ; génocide des Juifs ; bombes atomiques sur Hiroshima et Nagasaki (août 1945).\n\nMatériel : villes, usines et transports détruits en Europe et en Asie.\n\nPolitique : l’Europe est affaiblie ; les USA et l’URSS deviennent les deux grandes puissances.", "id": "h01"}, {"c": "Règlement du conflit", "m": "Histoire", "texte": "• Yalta (février 1945) : préparation de l’après-guerre.\n• Potsdam (juillet-août 1945) : Allemagne occupée et divisée en quatre zones, dénazification.\n• Procès de Nuremberg : jugement des chefs nazis.\n• Traités de Paris (1947) avec les alliés de l’Allemagne.", "id": "h02"}, {"c": "Naissance de l’ONU", "m": "Histoire", "texte": "Charte signée à San Francisco le 26 juin 1945, en vigueur le 24 octobre 1945. Siège : New York.\n\nButs : paix, sécurité, droits de l’homme, coopération.\n\nOrganes : Assemblée générale, Conseil de sécurité (5 membres permanents : USA, URSS puis Russie, Royaume-Uni, France, Chine), Secrétariat, Cour internationale de justice, Conseil économique et social, Conseil de tutelle.", "id": "h03"}, {"c": "La guerre froide", "m": "Histoire", "texte": "Affrontement sans guerre directe entre le bloc de l’Ouest (USA) et le bloc de l’Est (URSS), de 1947 à 1991.\n\n• 1947 : doctrine Truman, plan Marshall\n• 1948-1949 : blocus de Berlin\n• 1949 : OTAN ; 1955 : pacte de Varsovie\n• 1950-1953 : guerre de Corée\n• 1962 : crise de Cuba", "id": "h04"}, {"c": "La détente", "m": "Histoire", "texte": "Période d’apaisement entre l’Est et l’Ouest (environ 1963-1979).\n\n• 1963 : « téléphone rouge »\n• 1968 : traité de non-prolifération nucléaire\n• 1972 : accords SALT I\n• 1975 : accords d’Helsinki\n\nFin : intervention soviétique en Afghanistan (1979).", "id": "h05"}, {"c": "Facteurs de la décolonisation de l’Afrique", "m": "Histoire", "texte": "Internes\n• Montée du nationalisme, partis et syndicats\n• Rôle des élites instruites et des anciens combattants\n• Refus du travail forcé et des injustices\n\nExternes\n• Affaiblissement de l’Europe par la guerre\n• Charte de l’Atlantique (1941) et ONU : droit des peuples\n• Anticolonialisme des USA et de l’URSS\n• Indépendances en Asie et conférence de Bandung (1955)", "id": "h06"}, {"c": "Étapes de la décolonisation en Afrique noire française", "m": "Histoire", "texte": "• 1944 : conférence de Brazzaville (réformes, sans indépendance)\n• 1946 : Union française ; naissance du RDA\n• 1956 : loi-cadre Defferre (autonomie interne)\n• 1958 : référendum sur la Communauté ; la Guinée vote non et devient indépendante\n• 1960 : indépendance de la plupart des colonies", "id": "h07"}, {"c": "La décolonisation du Tchad", "m": "Histoire", "texte": "• 1940 : avec Félix Éboué, le Tchad rallie la France libre\n• 1947 : création du PPT-RDA, dirigé par Gabriel Lisette\n• 28 novembre 1958 : proclamation de la République\n• 1959 : François Tombalbaye dirige le gouvernement\n• 11 août 1960 : indépendance, Tombalbaye président", "id": "h08"}, {"c": "Problèmes de l’Afrique indépendante", "m": "Histoire", "texte": "Politiques : coups d’État, partis uniques, guerres civiles, conflits de frontières.\n\nÉconomiques : dépendance aux matières premières, dette, peu d’industries.\n\nSociaux : pauvreté, maladies, analphabétisme, réfugiés.", "id": "h09"}, {"c": "L’Union africaine", "m": "Histoire", "texte": "L’OUA est créée le 25 mai 1963 à Addis-Abeba. L’Union africaine la remplace en 2002 (lancement à Durban). Siège : Addis-Abeba.\n\nButs : unité, paix, développement, intégration.\n\nOrganes : Conférence des chefs d’État, Conseil exécutif, Commission, Parlement panafricain, Conseil de paix et de sécurité.", "id": "h10"}, {"c": "Rappel : causes de la 2e Guerre mondiale", "m": "Histoire", "texte": "La guerre éclate en Europe le 1er septembre 1939 et se termine le 2 septembre 1945. Elle oppose l’Axe (Allemagne, Italie, Japon) aux Alliés (France, Royaume-Uni, États-Unis, URSS), qui sont vainqueurs.\n\nCauses profondes\n• La crise de 1929, qui favorise les régimes dictatoriaux et expansionnistes.\n• La violation du traité de Versailles par Hitler, qui le considère comme un « diktat ».\n• L’impuissance de la SDN face aux agresseurs.\n\nCause immédiate\n• L’invasion de la Pologne le 1er septembre 1939.", "id": "his0"}, {"c": "Rappel : traité de Versailles et SDN", "m": "Histoire", "texte": "Traité de Versailles : signé le 28 juin 1919 pour sanctionner l’Allemagne.\nPrincipaux dirigeants : Wilson (USA), Clemenceau (France), Lloyd George (Royaume-Uni), Orlando (Italie).\n\nDécisions\n• L’Alsace-Lorraine revient à la France.\n• Désarmement et démilitarisation.\n• Réparations (132 milliards de marks-or, fixés en 1921).\n\nSDN : idée de Wilson, en activité à partir du 10 janvier 1920, siège à Genève. But : maintenir la paix.\n\nÉchec : absence des USA (et de l’URSS jusqu’en 1934), pas d’armée, retrait d’États comme l’Allemagne et l’Italie.", "id": "his1"}, {"c": "Hassan", "m": "Hassan", "texte": "Hhahahhqsbaajajajabzjs", "id": "mybf2v6q"}, {"c": "Hassan", "m": "Hassan", "texte": "", "id": "mybf2vtd"}, {"c": "Conscience et inconscience", "m": "Philosophie", "texte": "La conscience : savoir que l’on pense et agit. Descartes : « Je pense, donc je suis. »\n\nL’inconscient (Freud) : désirs refoulés qui agissent à notre insu (rêves, lapsus). Ça, Moi, Surmoi.\n\nDébat : l’homme est-il maître de lui ? Sartre refuse l’inconscient au nom de la liberté.", "id": "p02"}, {"c": "Autrui", "m": "Philosophie", "texte": "Autrui : un autre moi, semblable et différent.\nSartre : autrui est nécessaire pour me connaître, mais son regard peut me figer.\nLévinas : le visage d’autrui m’appelle à la responsabilité.", "id": "p03"}, {"c": "Langage et communication", "m": "Philosophie", "texte": "Le langage : système de signes permettant d’exprimer la pensée.\nDescartes : il distingue l’homme de l’animal.\nSaussure : le signe unit un signifiant et un signifié.\nBergson : les mots ne disent pas toute la richesse de ce que l’on ressent.", "id": "p04"}, {"c": "Nature, culture, civilisation", "m": "Philosophie", "texte": "Nature : l’inné. Culture : ce qui est acquis (langue, coutumes, arts).\nLévi-Strauss : l’interdit de l’inceste fait le lien entre nature et culture.\nCivilisation : ensemble des réalisations d’une société. Éviter l’ethnocentrisme.", "id": "p05"}, {"c": "Travail et question sociale", "m": "Philosophie", "texte": "Le travail transforme la nature et l’homme lui-même (Hegel).\nMarx : dans le capitalisme, l’ouvrier est aliéné et exploité.\nQuestion sociale : inégalités, chômage, droits des travailleurs.", "id": "p06"}, {"c": "Développement et idée de progrès", "m": "Philosophie", "texte": "Progrès : passage à un état jugé meilleur (Condorcet y croit).\nRousseau : le progrès des sciences et des arts n’a pas rendu les hommes meilleurs.\nLe développement doit être humain et durable.", "id": "p07"}, {"c": "L’État et les grandes doctrines politiques", "m": "Philosophie", "texte": "Hobbes : un État fort met fin à la guerre de tous contre tous.\nRousseau : la souveraineté appartient au peuple.\nLibéralisme : libertés individuelles. Socialisme : égalité. Anarchisme : refus de l’État.", "id": "p08"}, {"c": "Les grandes doctrines morales", "m": "Philosophie", "texte": "Eudémonisme (Aristote) : le bonheur par la vertu.\nHédonisme (Épicure) : le plaisir mesuré.\nStoïcisme : maîtriser ce qui dépend de nous.\nKant : agir par devoir.\nUtilitarisme (Bentham, Mill) : le bonheur du plus grand nombre.", "id": "p09"}, {"c": "Relations internationales et mondialisation", "m": "Philosophie", "texte": "Relations entre États : coopération et rivalités.\nKant propose une paix fondée sur le droit et une fédération d’États.\nMondialisation : échanges à l’échelle du monde ; chances (savoir, commerce) et risques (inégalités, perte d’identité).", "id": "p10"}, {"c": "Droit, justice et violence", "m": "Philosophie", "texte": "Droit : règles d’une société (droit positif) ; droit naturel : droits liés à la nature humaine.\nJustice : donner à chacun ce qui lui est dû ; égalité et équité.\nViolence : usage de la force qui porte atteinte. Weber : l’État a le monopole de la violence légitime.", "id": "p11"}, {"c": "Méthode : dissertation et commentaire", "m": "Philosophie", "texte": "Dissertation : définir les termes, poser le problème, plan (thèse, antithèse, synthèse), références, conclusion qui répond.\n\nCommentaire : dégager le thème, la thèse et la structure ; expliquer l’argumentation ; discuter son intérêt et ses limites.", "id": "p12"}, {"c": "Philosophie et psychologie", "m": "Philosophie", "texte": "DÉFINITION DE LA PHILOSOPHIE\n\nÉtymologie : du grec philia (amour) et sophia (sagesse). Pythagore refusa d’être appelé sage et se dit « ami de la sagesse ».\n\nPour Karl Jaspers, l’essence de la philosophie est la recherche de la vérité, non sa possession. Les questions y sont plus essentielles que les réponses.\n\nLa sagesse\n• Sens théorique : la connaissance.\n• Sens pratique : la prudence, vivre en harmonie avec soi-même et la société.", "id": "phi1"}],cb=null;try{L=JSON.parse(localStorage.getItem("bac"))||L}catch(e){}
+          const save=()=>{localStorage.setItem("bac",JSON.stringify(L));emit()};
+          const emit=()=>cb&&cb({docs:L.map(r=>({id:r.id,data:()=>r}))});
+          window.claude={use:async()=>({doc:p=>{const id=p.split("/")[1];return{set:async d=>{L=L.filter(r=>r.id!==id).concat({...d,id});save()},delete:async()=>{L=L.filter(r=>r.id!==id);save()}}},collection:()=>({onSnapshot:f=>{cb=f;emit()}})})}})();</script>
+          <script>
+          const P={
+          "Histoire":["Bilan de la 2e Guerre mondiale","Règlement du conflit","Naissance de l’ONU","La guerre froide","La détente","Facteurs de la décolonisation de l’Afrique","Étapes de la décolonisation en Afrique noire française","La décolonisation du Tchad","Problèmes de l’Afrique indépendante","L’Union africaine"],
+          "Géographie":["Relief et hydrographie","Climat, sols, végétation","Population : dynamisme et pesanteurs","Agriculture : atouts et contraintes","Élevage : essor et handicaps","Pêche : difficultés et potentialités","Mines, énergies, industries","Transports et communication","Commerce, tourisme, artisanat","Défis du développement et perspectives","USA : généralités et aspects physiques","USA : fondements de la puissance"],
+          "Philosophie":["Philosophie et psychologie","Conscience et inconscience","Autrui","Langage et communication","Nature, culture, civilisation","Travail et question sociale","Développement et idée de progrès","L’État et les grandes doctrines politiques","Les grandes doctrines morales","Relations internationales et mondialisation","Droit, justice et violence","Méthode : dissertation et commentaire"],
+          "Français":["Littérature française","Littérature négro-africaine","Thème 1 : conscience nationale, liberté, dignité","Thème 2 : engagement","Thème 3 : rôle de l’écrivain","Thème 4 : condition humaine","Dissertation et commentaire composé","Contraction de texte","Versification, genres et types de textes"]};
+          let db=null,ajouts=[],mat=null,chap=null,taps=0,seulFavoris=false;
+          const STYLE={"Histoire":["🏛️","#a29bfe","#6c5ce7"],"Géographie":["🌍","#fdcb6e","#e17055"],"Philosophie":["🤔","#2ecc9a","#00795f"],"Français":["📖","#ff7675","#d63031"]};
+          function lire(){try{const f=JSON.parse(localStorage.getItem("favoris"));return Array.isArray(f)?f:[]}catch(e){return []}}
+          const $=id=>document.getElementById(id);
+          function el(tag,txt,parent,fn){const e=document.createElement(tag);e.textContent=txt;if(fn)e.onclick=fn;parent.appendChild(e);return e}
+          const matieres=()=>[...new Set([...Object.keys(P),...ajouts.map(a=>a.m)])];
+          const chapitres=m=>[...new Set([...(P[m]||[]),...ajouts.filter(a=>a.m===m).map(a=>a.c)])];
+          function voir(){
+          const v=$("vue");v.textContent="";v.className=mat?"":"grille";
+          if(!mat){const favs=lire();
+          const rang=(titre,liste)=>{el("h2",titre,v);if(!liste.length){el("p","Touchez ♡ pour ajouter un favori.",v);return}const r=el("div","",v);r.className="rang";liste.forEach(m=>{const bo=el("div","",r);bo.className="boite";const b=el("button","",bo,()=>{mat=m;voir()});b.className="carte";const s=STYLE[m]||["📘","#a29bfe","#6c5ce7"];b.style.background="linear-gradient("+s[1]+","+s[2]+")";el("span",s[0],b);el("strong",m,b);el("small","Commencer ›",b);const h=el("button",favs.includes(m)?"❤️":"🤍",bo,()=>{const f=lire();try{localStorage.setItem("favoris",JSON.stringify(f.includes(m)?f.filter(x=>x!==m):[...f,m]))}catch(e){}voir()});h.className="coeur";h.setAttribute("aria-label","Favori "+m)})};
+          if(!seulFavoris)rang("Mes Matières",matieres());rang("Mes Favoris ⭐",matieres().filter(m=>favs.includes(m)))}
+          else if(!chap){el("button","← Matières",v,()=>{mat=null;voir()});el("h2",mat,v);chapitres(mat).forEach(c=>el("button",c,v,()=>{chap=c;voir()}))}
+          else{el("button","← "+mat,v,()=>{chap=null;voir()});el("h2",chap,v);
+          const l=ajouts.filter(a=>a.m===mat&&a.c===chap);
+          if(!l.length)el("p","Cours pas encore ajouté.",v);
+          l.forEach(a=>{el("div",a.texte,v).className="card";if(!$("admin").hidden){el("button","✏️ Modifier",v,()=>remplir(a));
+          let sur=false;const b=el("button","🗑️ Supprimer",v,async()=>{if(!sur){sur=true;b.textContent="Confirmer la suppression";return}try{await db.doc("cours/"+a.id).delete()}catch(e){b.textContent="Suppression refusée"}})}})}
+          }
+          let enEdition=null,champs;
+          function formulaire(){
+          const a=$("admin");el("h2","Ajouter un cours ou un bouton",a);
+          const champ=(tag,ph)=>{const e=el(tag,"",a);e.placeholder=ph;return e};
+          champs={m:champ("input","Matière (ex. Histoire ou un nouveau bouton)"),c:champ("input","Chapitre (nom du bouton)"),texte:champ("textarea","Texte du cours")};
+          champs.texte.rows=8;
+          const msg=el("small","",a);
+          el("button","💾 Enregistrer",a,async()=>{
+          const d={m:champs.m.value.trim(),c:champs.c.value.trim(),texte:champs.texte.value.trim()};
+          if(!d.m||!d.c){msg.textContent="Écrivez la matière et le chapitre.";return}
+          if(!db){msg.textContent="Enregistrement indisponible ici.";return}
+          try{await db.doc("cours/"+(enEdition||Date.now().toString(36))).set(d);enEdition=null;champs.texte.value="";msg.textContent="Enregistré ✅"}catch(e){msg.textContent="Enregistrement refusé ou échoué."}});
+          }
+          function remplir(x){enEdition=x.id;champs.m.value=x.m;champs.c.value=x.c;champs.texte.value=x.texte;champs.texte.focus()}
+          $("titre").onclick=()=>{if(++taps>=5){taps=0;const a=$("admin");a.hidden=!a.hidden;enEdition=null;if(!a.hidden){champs.m.value=mat||"";champs.c.value=chap||"";champs.texte.value=""}voir()}};
+          formulaire();voir();
+          function couleur(c){const s=document.documentElement.style;if(c)s.setProperty("--a",c);else s.removeProperty("--a")}
+          [["Bleu","#3b6ef5"],["Vert","#159a5b"],["Rouge","#e0454f"],["Violet","#8b5cf6"],["Orange","#e07b12"]].forEach(([n,c])=>{const b=el("button","",$("themes"),()=>{couleur(c);try{localStorage.setItem("couleur",c);$("etat").textContent=n+" sauvegardé ✅"}catch(e){$("etat").textContent="Sauvegarde impossible sur cet appareil."}});b.style.background=c;b.setAttribute("aria-label",n)});
+          try{couleur(localStorage.getItem("couleur"))}catch(e){}
+          $("reg").onclick=()=>{$("reglages").hidden=false;$("vue").hidden=true;$("admin").hidden=true;voir()};
+          $("fav").onclick=()=>{seulFavoris=true;$("reglages").hidden=true;$("vue").hidden=false;mat=chap=null;voir()};
+          $("accueil").onclick=()=>{seulFavoris=false;$("reglages").hidden=true;$("vue").hidden=false;mat=chap=null;voir()};
+          (async()=>{db=window.claude?await window.claude.use("db"):null;
+          if(db)db.collection("cours").onSnapshot(s=>{ajouts=s.docs.map(d=>({...d.data(),id:d.id}));voir()},()=>{})})();
+          </script></body></html>
+          FIN_FICHIER
 
-          gh release download -R ProcursusTeam/ldid -p "*linux_x86_64*" -O "$HOME/theos/toolchain/linux/iphone/bin/ldid"
-          chmod +x "$HOME/theos/toolchain/linux/iphone/bin/ldid"
-          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
-
-      - name: Build & Package IPA
-        run: |
-          SDK_PATH=$(ls -d "$THEOS/sdks/iPhoneOS"*.sdk | sort -V | tail -n 1)
-          echo "SDK utilisé : $SDK_PATH"
-          "$THEOS/toolchain/linux/iphone/bin/clang" -target arm64-apple-ios15.0 -isysroot "$SDK_PATH" \
-            -fuse-ld=lld -B"$THEOS/toolchain/linux/iphone/bin" \
-            -dynamiclib -fobjc-arc -x objective-c \
-            -framework UIKit -framework Foundation -framework CoreGraphics -framework Security -framework Photos -framework QuartzCore \
-            TemplateTweak.x -o template.dylib
-          "$THEOS/toolchain/linux/iphone/bin/ldid" -S template.dylib
-          make stage
-          cp template.dylib .theos/_/Payload/HamidBacA4.app/template.dylib
-          cd .theos/_ && zip -r9 ../../HamidBacA4.ipa Payload
-
-      - name: Upload HamidBacA4.ipa
-        uses: actions/upload-artifact@v4
+      - run: brew install ldid make
+      - run: git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+      - run: gmake package FINALPACKAGE=1 PACKAGE_FORMAT=ipa THEOS="$HOME/theos"
+      - uses: actions/upload-artifact@v4
         with:
-          name: HamidBacA4-IPA
-          path: HamidBacA4.ipa
+          name: BacA4-ipa
+          path: packages/*.ipa
