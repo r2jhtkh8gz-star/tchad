@@ -221,7 +221,7 @@ jobs:
               .stat-box { background:#0d1117; padding:8px; border-radius:8px; border:1px solid var(--border); }
               .stat-val { font-size:15px; font-weight:700; color:var(--accent); }
               .stat-lbl { font-size:11px; color:var(--muted); }
-              #fileList { max-height:310px; overflow-y:auto; margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+              #fileList { max-height:420px; overflow-y:auto; margin-top:10px; display:flex; flex-direction:column; gap:6px; }
               .file-item { display:flex; justify-content:space-between; align-items:center; background:#0d1117; padding:10px; border-radius:8px; border:1px solid var(--border); font-size:13px; }
               .file-item.modified { border-color:var(--accent); }
               .file-name { font-weight:600; word-break:break-all; }
@@ -233,7 +233,7 @@ jobs:
             </style>
           </head>
           <body>
-            <header><h1>FTG Pak & FTC Studio</h1><span class="badge">XPK v29 • NATIVE</span></header>
+            <header><h1>FTG Pak & FTC Studio</h1><span class="badge">XPK v29 • AUTO</span></header>
             <div class="card">
               <button class="btn btn-primary" onclick="window.webkit.messageHandlers.nativeBridge.postMessage({cmd:'pickFile'})">📂 Ouvrir models.pak ou .ftc</button>
               <div id="statusLog">Prêt. Appuie sur le bouton vert pour choisir ton fichier.</div>
@@ -243,7 +243,7 @@ jobs:
                 <div class="stat-box"><div class="stat-val" id="statMod">0</div><div class="stat-lbl">Modifiés</div></div>
                 <div class="stat-box"><div class="stat-val" id="statSize">0 Mo</div><div class="stat-lbl">Taille</div></div>
               </div>
-              <input type="text" id="searchInput" placeholder="🔍 Rechercher (ex: 888.ftc, logo, kit...)" style="display:none;" />
+              <input type="text" id="searchInput" placeholder="🔍 Rechercher (ex: 899, logo, kit, bundle...)" style="display:none;" />
               <div id="fileList"></div>
               <div class="row" id="exportRow" style="display:none;">
                 <button class="btn btn-primary" onclick="exportModifiedPak()">💾 Compiler & Exporter models.pak</button>
@@ -289,20 +289,6 @@ jobs:
               hexLog.style.display = "block";
               hexLog.textContent = title + " | " + data.length + " octets\n" + hexDump(data, 64);
             }
-            function scanMarkers(bytes) {
-              const marks = ["UnityFS", ".bundle", ".ftc", "CAB-"];
-              let out = "";
-              for (const m of marks) {
-                let found = [];
-                for (let i = 0; i + m.length <= bytes.length && found.length < 5; i++) {
-                  let ok = true;
-                  for (let j = 0; j < m.length; j++) if (bytes[i + j] !== m.charCodeAt(j)) { ok = false; break; }
-                  if (ok) found.push(i);
-                }
-                out += m + " : " + (found.length ? found.join(", ") : "aucun") + "\n";
-              }
-              return out.trim();
-            }
             window.onNativeError = (msg) => { statusLog.textContent = "Erreur iOS : " + msg; };
             window.onNativeSlice = (reqId, b64) => {
               if (sliceCallbacks[reqId]) { sliceCallbacks[reqId](b64ToBytes(b64)); delete sliceCallbacks[reqId]; }
@@ -324,7 +310,7 @@ jobs:
                 singleFtcMode = true; singleFtcData = bytes; singleFtcName = fileName;
                 document.getElementById("pakStats").style.display = "none"; searchInput.style.display = "none";
                 document.getElementById("exportRow").style.display = "none"; fileList.innerHTML = "";
-                statusLog.textContent = isUnity ? "Bundle UnityFS detecte (" + bytes.length + " octets). Lecteur Unity en construction."
+                statusLog.textContent = isUnity ? "Bundle UnityFS detecte (" + bytes.length + " octets)."
                                                 : "Fichier .ftc chargé (" + bytes.length + " octets).";
                 openFtcPreview(fileName, bytes);
                 return;
@@ -332,43 +318,54 @@ jobs:
               singleFtcMode = false;
               parseXpkArchive(bytes, fileName, totalSize);
             };
+            function readNameAt(bytes, pos) {
+              if (pos < 0 || pos >= bytes.length) return "";
+              let s = "";
+              for (let i = pos; i < Math.min(bytes.length, pos + 200); i++) {
+                const c = bytes[i];
+                if (c === 0) break;
+                if (c < 32 || c > 126) return "";
+                s += String.fromCharCode(c);
+              }
+              return s;
+            }
             function parseXpkArchive(bytes, fileName, totalFileSize) {
               const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
               const version = view.getUint32(4, true);
               const fileCount = view.getUint32(8, true);
               const treeSize = view.getUint32(12, true);
-              const treeStart = 0x38;
-              const entriesStart = treeStart + treeSize;
-              if (fileCount > 200000 || entriesStart + fileCount * 16 > bytes.length) {
-                statusLog.textContent = "Table XPK hors limites : count=" + fileCount + " treeSize=" + treeSize +
-                  " entriesStart=" + entriesStart + " charge=" + bytes.length + ". Envoie-moi le diagnostic jaune.";
-                hexLog.textContent += "\n--- scan ---\n" + scanMarkers(bytes);
-                return;
-              }
-              const decoder = new TextDecoder("utf-8");
-              const namesMap = [];
-              let p = treeStart;
-              while (p < entriesStart) {
-                while (p < entriesStart && bytes[p] === 0) p++;
-                if (p >= entriesStart) break;
-                let end = p;
-                while (end < entriesStart && bytes[end] >= 32 && bytes[end] <= 126) end++;
-                if (end - p >= 2) namesMap.push(decoder.decode(bytes.subarray(p, end)));
-                p = end + 1;
-              }
-              const fileNames = namesMap.filter(n => n.includes("."));
-              pakEntries = [];
-              let badCount = 0;
+              const entriesStart = 0x38 + treeSize;
+              const raw = [];
+              let validCount = 0;
               for (let i = 0; i < fileCount; i++) {
-                const pos = entriesStart + i * 16;
-                const dataOffset = view.getUint32(pos, true);
-                const f1 = view.getUint32(pos + 4, true);
-                const f2 = view.getUint32(pos + 8, true);
-                const flagVal = view.getUint32(pos + 12, true);
-                const size = (f2 > 0 && f2 < f1) ? f2 : f1;
-                if (dataOffset + size > totalFileSize) badCount++;
-                pakEntries.push({ index: i, name: fileNames[i] || ("fichier_" + i + ".ftc"),
-                  offset: dataOffset, size: size, sizeA: f1, sizeB: f2, flags: flagVal, modifiedData: null });
+                const pos = entriesStart + i * 24;
+                if (pos + 24 > bytes.length) break;
+                const offset = view.getUint32(pos, true) + view.getUint32(pos + 4, true) * 4294967296;
+                const nameOff = view.getUint32(pos + 16, true);
+                const size = view.getUint32(pos + 20, true);
+                const valid = size > 0 && offset > 0 && offset + size <= totalFileSize;
+                if (valid) validCount++;
+                raw.push({ index: i, offset: offset, size: size, nameOff: nameOff, valid: valid });
+              }
+              const bases = [entriesStart + fileCount * 24, 217588, 138752, 93506, 78892, 0];
+              let bestBase = bases[0], bestScore = -1, scoreTxt = "";
+              for (const b of bases) {
+                let score = 0, sample = "";
+                for (let i = 0; i < Math.min(raw.length, 300); i++) {
+                  if (!raw[i].valid) continue;
+                  const n = readNameAt(bytes, b + raw[i].nameOff);
+                  if (n.length >= 3) { score++; if (n.includes(".")) score += 2; if (!sample) sample = n; }
+                }
+                scoreTxt += "base " + b + " : score " + score + " ex " + sample + "\n";
+                if (score > bestScore) { bestScore = score; bestBase = b; }
+              }
+              pakEntries = [];
+              for (const r of raw) {
+                if (!r.valid) continue;
+                const n = readNameAt(bytes, bestBase + r.nameOff);
+                pakEntries.push({ index: pakEntries.length, realIndex: r.index,
+                  name: n.length >= 3 ? n : ("fichier_" + r.index),
+                  offset: r.offset, size: r.size, nameOff: r.nameOff, modifiedData: null });
               }
               document.getElementById("pakStats").style.display = "grid";
               document.getElementById("statFiles").textContent = pakEntries.length;
@@ -377,39 +374,26 @@ jobs:
               searchInput.style.display = "block";
               document.getElementById("exportRow").style.display = "flex";
               statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length +
-                " fichiers • noms trouves " + fileNames.length + " • entrees hors limites " + badCount + ")";
-              hexLog.textContent += "\n--- scan ---\n" + scanMarkers(bytes) +
-                "\n--- a 0x38 ---\n" + hexDump(bytes.subarray(0x38, 0x38 + 64), 64) +
-                "\n--- a entriesStart " + entriesStart + " ---\n" +
-                hexDump(bytes.subarray(entriesStart, entriesStart + 64), 64);
-              (async () => {
-                const firstNameOff = 45903;
-                const bases = [138752, 217588, 93506, 78892];
-                let txt = "\n--- test noms ---\n";
-                for (const b of bases) {
-                  const d = await readNativeSlice(b + firstNameOff, 48);
-                  let s = "";
-                  for (const c of d) { if (c === 0) break; s += (c >= 32 && c <= 126) ? String.fromCharCode(c) : "."; }
-                  txt += "base " + b + " : " + s + "\n";
-                }
-                const around = await readNativeSlice(139380, 96);
-                let s2 = "";
-                for (const c of around) s2 += (c >= 32 && c <= 126) ? String.fromCharCode(c) : "|";
-                txt += "autour de 139380 : " + s2;
-                hexLog.textContent += txt;
-              })();
+                " fichiers valides sur " + fileCount + " • base noms " + bestBase + ")";
+              hexLog.textContent += "\n--- auto parseur 24 octets ---\n" +
+                "entriesStart " + entriesStart + " valides " + validCount + "/" + fileCount + "\n" + scoreTxt +
+                "premiers noms : " + pakEntries.slice(0, 5).map(e => e.name).join(" | ");
               renderFileList("");
             }
             searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
             function renderFileList(query) {
               fileList.innerHTML = "";
-              pakEntries.filter(item => item.name.toLowerCase().includes(query)).slice(0, 120).forEach(item => {
+              const list = pakEntries.filter(item => item.name.toLowerCase().includes(query));
+              const count = document.createElement("div");
+              count.className = "file-meta";
+              count.textContent = list.length + " resultat(s)";
+              fileList.appendChild(count);
+              list.slice(0, 200).forEach(item => {
                 const div = document.createElement("div");
                 div.className = "file-item" + (item.modifiedData ? " modified" : "");
                 const currentSize = item.modifiedData ? item.modifiedData.length : item.size;
-                const warn = isKnownFtcSize(item.size) ? "" : " ⚠️";
                 div.innerHTML = '<div><div class="file-name">' + item.name + '</div><div class="file-meta">' +
-                  currentSize + ' octets' + warn + ' • off ' + item.offset + (item.modifiedData ? ' • MODIFIÉ' : '') +
+                  currentSize + ' octets • off ' + item.offset + (item.modifiedData ? ' • MODIFIÉ' : '') +
                   '</div></div><button class="btn btn-secondary btn-sm" onclick="selectEntry(' + item.index + ')">Ouvrir</button>';
                 fileList.appendChild(div);
               });
@@ -417,23 +401,19 @@ jobs:
             async function selectEntry(idx) {
               selectedIndex = idx;
               const entry = pakEntries[idx];
-              if (entry.offset + entry.size > pakTotalSize) {
-                statusLog.textContent = "Entree hors du fichier : offset " + entry.offset + " taille " + entry.size;
-                return;
-              }
               const data = entry.modifiedData || await readNativeSlice(entry.offset, entry.size);
-              showDiag(entry.name + " off=" + entry.offset + " A=" + entry.sizeA + " B=" + entry.sizeB + " flags=" + entry.flags, data);
+              showDiag(entry.name + " off=" + entry.offset + " taille=" + entry.size, data);
               openFtcPreview(entry.name, data);
             }
             const FTC_SIZES = { 256:16, 768:32, 2816:64, 10944:128, 43704:256, 174768:512, 699008:1024 };
-            function isKnownFtcSize(b) { return FTC_SIZES[b] !== undefined; }
             function openFtcPreview(name, data) {
               const pb = document.getElementById("previewBox"), c = document.getElementById("texCanvas"), ctx = c.getContext("2d");
               pb.style.display = "block"; document.getElementById("selectedTitle").textContent = name;
+              const isUnity = data.length > 8 && data[0] === 0x55 && data[1] === 0x6E && data[2] === 0x69 && data[3] === 0x74;
               const dim = FTC_SIZES[data.length];
               if (!dim) {
-                document.getElementById("selectedInfo").textContent = data.length +
-                  " octets : taille inconnue, ce n'est pas du PVRTC brut. Regarde le diagnostic jaune en haut.";
+                document.getElementById("selectedInfo").textContent = data.length + " octets" +
+                  (isUnity ? " : bundle UnityFS, lecteur Unity en construction." : " : taille inconnue, pas du PVRTC brut.");
                 c.width = 128; c.height = 128; ctx.clearRect(0, 0, 128, 128);
                 pb.scrollIntoView({ behavior: "smooth" });
                 return;
@@ -507,7 +487,7 @@ jobs:
               const file = e.target.files[0]; if (!file) return;
               const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size;
               const dim = FTC_SIZES[tb];
-              if (!dim) { statusLog.textContent = "Remplacement refuse : taille " + tb + " inconnue, on ne devine pas."; return; }
+              if (!dim) { statusLog.textContent = "Remplacement refuse : taille " + tb + " inconnue."; return; }
               const r = new FileReader();
               r.onload = (ev) => {
                 const img = new Image();
