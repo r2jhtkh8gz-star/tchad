@@ -132,8 +132,6 @@ jobs:
               [self.webView evaluateJavaScript:js completionHandler:nil];
           }
 
-          // Patch en place : on copie l'original, on ecrase seulement les octets modifies.
-          // Aucun offset ne bouge, aucun autre fichier ne peut etre casse.
           - (void)patchAndSharePakWithMods:(NSArray *)mods {
               if (!self.mappedData) { [self sendError:@"Aucun pak charge"]; return; }
               if (!mods.count) { [self sendError:@"Aucune modification a exporter"]; return; }
@@ -291,6 +289,20 @@ jobs:
               hexLog.style.display = "block";
               hexLog.textContent = title + " | " + data.length + " octets\n" + hexDump(data, 64);
             }
+            function scanMarkers(bytes) {
+              const marks = ["UnityFS", ".bundle", ".ftc", "CAB-"];
+              let out = "";
+              for (const m of marks) {
+                let found = [];
+                for (let i = 0; i + m.length <= bytes.length && found.length < 5; i++) {
+                  let ok = true;
+                  for (let j = 0; j < m.length; j++) if (bytes[i + j] !== m.charCodeAt(j)) { ok = false; break; }
+                  if (ok) found.push(i);
+                }
+                out += m + " : " + (found.length ? found.join(", ") : "aucun") + "\n";
+              }
+              return out.trim();
+            }
             window.onNativeError = (msg) => { statusLog.textContent = "Erreur iOS : " + msg; };
             window.onNativeSlice = (reqId, b64) => {
               if (sliceCallbacks[reqId]) { sliceCallbacks[reqId](b64ToBytes(b64)); delete sliceCallbacks[reqId]; }
@@ -307,11 +319,13 @@ jobs:
               pakTotalSize = totalSize;
               showDiag(fileName, bytes);
               const isXpk = bytes.length > 16 && bytes[1] === 0x4B && bytes[2] === 0x50 && bytes[3] === 0x58;
+              const isUnity = bytes.length > 8 && bytes[0] === 0x55 && bytes[1] === 0x6E && bytes[2] === 0x69 && bytes[3] === 0x74;
               if (!isXpk) {
                 singleFtcMode = true; singleFtcData = bytes; singleFtcName = fileName;
                 document.getElementById("pakStats").style.display = "none"; searchInput.style.display = "none";
                 document.getElementById("exportRow").style.display = "none"; fileList.innerHTML = "";
-                statusLog.textContent = "Fichier .ftc chargé (" + bytes.length + " octets).";
+                statusLog.textContent = isUnity ? "Bundle UnityFS detecte (" + bytes.length + " octets). Lecteur Unity en construction."
+                                                : "Fichier .ftc chargé (" + bytes.length + " octets).";
                 openFtcPreview(fileName, bytes);
                 return;
               }
@@ -328,6 +342,7 @@ jobs:
               if (fileCount > 200000 || entriesStart + fileCount * 16 > bytes.length) {
                 statusLog.textContent = "Table XPK hors limites : count=" + fileCount + " treeSize=" + treeSize +
                   " entriesStart=" + entriesStart + " charge=" + bytes.length + ". Envoie-moi le diagnostic jaune.";
+                hexLog.textContent += "\n--- scan ---\n" + scanMarkers(bytes);
                 return;
               }
               const decoder = new TextDecoder("utf-8");
@@ -363,6 +378,10 @@ jobs:
               document.getElementById("exportRow").style.display = "flex";
               statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length +
                 " fichiers • noms trouves " + fileNames.length + " • entrees hors limites " + badCount + ")";
+              hexLog.textContent += "\n--- scan ---\n" + scanMarkers(bytes) +
+                "\n--- a 0x38 ---\n" + hexDump(bytes.subarray(0x38, 0x38 + 64), 64) +
+                "\n--- a entriesStart " + entriesStart + " ---\n" +
+                hexDump(bytes.subarray(entriesStart, entriesStart + 64), 64);
               renderFileList("");
             }
             searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
