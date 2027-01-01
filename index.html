@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FTG Pak & FTC Studio</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --accent: #00d26a;
+      --accent-dark: #009e4f;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --danger: #f85149;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; padding-bottom: 80px; }
+    header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    header h1 { font-size: 18px; font-weight: 700; color: var(--accent); }
+    .badge { background: #1f2937; color: var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 12px; border-radius: 10px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+    .btn-primary { background: var(--accent); color: #051b0e; }
+    .btn-primary:active { background: var(--accent-dark); }
+    .btn-secondary { background: #21262d; color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 8px 10px; font-size: 12px; width: auto; }
+    .row { display: flex; gap: 8px; margin-top: 10px; }
+    input[type="text"] { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: #0d1117; color: var(--text); font-size: 14px; margin-top: 10px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; text-align: center; }
+    .stat-box { background: #0d1117; padding: 8px; border-radius: 8px; border: 1px solid var(--border); }
+    .stat-val { font-size: 15px; font-weight: 700; color: var(--accent); }
+    .stat-lbl { font-size: 11px; color: var(--muted); }
+    #fileList { max-height: 310px; overflow-y: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .file-item { display: flex; justify-content: space-between; align-items: center; background: #0d1117; padding: 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 13px; }
+    .file-item.modified { border-color: var(--accent); }
+    .file-name { font-weight: 600; word-break: break-all; }
+    .file-meta { font-size: 11px; color: var(--muted); }
+    #previewBox { display: none; text-align: center; }
+    canvas { background-image: linear-gradient(45deg, #1c2128 25%, transparent 25%), linear-gradient(-45deg, #1c2128 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1c2128 75%), linear-gradient(-45deg, transparent 75%, #1c2128 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; border: 1px solid var(--border); border-radius: 8px; width: 160px; height: 160px; image-rendering: pixelated; margin: 10px auto; display: block; }
+    #statusLog { font-size: 12px; color: var(--muted); margin-top: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>FTG Pak & FTC Studio</h1>
+    <span class="badge">XPK v29 • PVRTC</span>
+  </header>
+
+  <div class="card">
+    <input type="file" id="pakInput" accept=".pak,.ftc" hidden />
+    <button class="btn btn-primary" onclick="document.getElementById('pakInput').click()">
+      📂 Ouvrir models.pak ou un fichier .ftc
+    </button>
+    <div id="statusLog">Prêt. Sélectionne ton archive DLS 19.</div>
+
+    <div class="stats" id="pakStats" style="display:none;">
+      <div class="stat-box"><div class="stat-val" id="statFiles">0</div><div class="stat-lbl">Fichiers</div></div>
+      <div class="stat-box"><div class="stat-val" id="statMod">0</div><div class="stat-lbl">Modifiés</div></div>
+      <div class="stat-box"><div class="stat-val" id="statSize">0 Mo</div><div class="stat-lbl">Taille</div></div>
+    </div>
+
+    <input type="text" id="searchInput" placeholder="🔍 Rechercher (ex: 888.ftc, logo, kit...)" style="display:none;" />
+    <div id="fileList"></div>
+
+    <div class="row" id="exportRow" style="display:none;">
+      <button class="btn btn-primary" onclick="exportModifiedPak()">💾 Compiler & Télécharger models.pak</button>
+    </div>
+  </div>
+
+  <div class="card" id="previewBox">
+    <h3 id="selectedTitle" style="font-size:15px; margin-bottom:4px;">Aperçu Texture</h3>
+    <div id="selectedInfo" class="file-meta">64x64 • 2816 octets</div>
+    <canvas id="texCanvas" width="64" height="64"></canvas>
+    <input type="file" id="pngInput" accept="image/png,image/jpeg" hidden />
+    <div class="row">
+      <button class="btn btn-secondary" onclick="downloadCurrentPng()">⬇️ Exporter PNG</button>
+      <button class="btn btn-primary" onclick="document.getElementById('pngInput').click()">🔄 Remplacer (PNG → FTC)</button>
+    </div>
+    <div class="row">
+      <button class="btn btn-secondary" onclick="downloadCurrentRaw()">📦 Extraire le fichier brut</button>
+    </div>
+  </div>
+<script>
+  let pakBuffer = null;
+  let pakEntries = [];
+  let selectedIndex = -1;
+  let singleFtcMode = false;
+  let singleFtcData = null;
+  let singleFtcName = "";
+
+  const statusLog = document.getElementById("statusLog");
+  const fileList = document.getElementById("fileList");
+  const searchInput = document.getElementById("searchInput");
+
+  document.getElementById("pakInput").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    statusLog.textContent = "Lecture de " + file.name + " en cours...";
+    const buffer = await file.arrayBuffer();
+
+    if (file.name.toLowerCase().endsWith(".ftc")) {
+      singleFtcMode = true;
+      singleFtcData = new Uint8Array(buffer);
+      singleFtcName = file.name;
+      document.getElementById("pakStats").style.display = "none";
+      searchInput.style.display = "none";
+      document.getElementById("exportRow").style.display = "none";
+      fileList.innerHTML = "";
+      statusLog.textContent = "Fichier .ftc chargé (" + singleFtcData.length + " octets).";
+      openFtcPreview(singleFtcName, singleFtcData);
+      return;
+    }
+
+    singleFtcMode = false;
+    pakBuffer = buffer;
+    parseXpkArchive(buffer, file.name);
+  });
+
+  function parseXpkArchive(buffer, fileName) {
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+
+    // Vérification signature 00 4B 50 58 (.KPX / XPK)
+    if (bytes[0] !== 0x00 || bytes[1] !== 0x4B || bytes[2] !== 0x50 || bytes[3] !== 0x58) {
+      statusLog.textContent = "Erreur : Ce fichier n'est pas une archive XPK valide.";
+      return;
+    }
+
+    const version = view.getUint32(4, true);
+    const fileCount = view.getUint32(8, true);
+    const nameTableSize = view.getUint32(12, true);
+
+    pakEntries = [];
+    const headerSize = 16;
+    const entrySize = 16; // offset (4), size (4), compSize/flags (4), nameOffset (4)
+    const tableOffset = headerSize;
+    const namesStart = tableOffset + (fileCount * entrySize);
+    const decoder = new TextDecoder("utf-8");
+
+    for (let i = 0; i < fileCount; i++) {
+      const pos = tableOffset + i * entrySize;
+      if (pos + entrySize > buffer.byteLength) break;
+
+      const dataOffset = view.getUint32(pos, true);
+      const dataSize = view.getUint32(pos + 4, true);
+      const flagVal = view.getUint32(pos + 8, true);
+      const nameRelOffset = view.getUint32(pos + 12, true);
+
+      let fullName = "fichier_" + i + ".bin";
+      const absNamePos = namesStart + nameRelOffset;
+      if (absNamePos < buffer.byteLength) {
+        let end = absNamePos;
+        while (end < buffer.byteLength && bytes[end] !== 0) end++;
+        const decoded = decoder.decode(bytes.subarray(absNamePos, end)).trim();
+        if (decoded.length > 0) fullName = decoded;
+      }
+
+      pakEntries.push({
+        index: i,
+        name: fullName,
+        offset: dataOffset,
+        size: dataSize,
+        flags: flagVal,
+        nameRelOffset: nameRelOffset,
+        modifiedData: null
+      });
+    }
+
+    document.getElementById("pakStats").style.display = "grid";
+    document.getElementById("statFiles").textContent = pakEntries.length;
+    document.getElementById("statMod").textContent = "0";
+    document.getElementById("statSize").textContent = (buffer.byteLength / (1024 * 1024)).toFixed(1) + " Mo";
+    searchInput.style.display = "block";
+    document.getElementById("exportRow").style.display = "flex";
+    statusLog.textContent = `${fileName} ouvert (XPK v${version} • ${pakEntries.length} fichiers)`;
+
+    renderFileList("");
+  }
+
+  searchInput.addEventListener("input", (e) => {
+    renderFileList(e.target.value.toLowerCase());
+  });
+
+  function renderFileList(query) {
+    fileList.innerHTML = "";
+    const filtered = pakEntries.filter(item => item.name.toLowerCase().includes(query)).slice(0, 120);
+
+    filtered.forEach(item => {
+      const div = document.createElement("div");
+      div.className = "file-item" + (item.modifiedData ? " modified" : "");
+      const currentSize = item.modifiedData ? item.modifiedData.length : item.size;
+      div.innerHTML = `
+        <div>
+          <div class="file-name">${item.name}</div>
+          <div class="file-meta">${currentSize} octets ${item.modifiedData ? "• MODIFIÉ" : ""}</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="selectEntry(${item.index})">Ouvrir</button>
+      `;
+      fileList.appendChild(div);
+    });
+  }
+</script>
+  function selectEntry(idx) {
+    selectedIndex = idx;
+    const entry = pakEntries[idx];
+    const data = entry.modifiedData || new Uint8Array(pakBuffer, entry.offset, entry.size);
+    openFtcPreview(entry.name, data);
+  }
+
+  function getDimensionsFromFtcSize(byteLen) {
+    // Calcul automatique de la résolution carrée (PVRTC 4bpp + mipmaps)
+    const sizes = [
+      { dim: 512, bytes: 174768 },
+      { dim: 256, bytes: 43704 },
+      { dim: 128, bytes: 10944 },
+      { dim: 64,  bytes: 2816 },
+      { dim: 32,  bytes: 768 },
+      { dim: 16,  bytes: 256 }
+    ];
+    for (const s of sizes) {
+      if (byteLen === s.bytes || byteLen === (s.dim * s.dim) / 2) return s.dim;
+    }
+    if (byteLen >= 131072) return 512;
+    if (byteLen >= 32768) return 256;
+    if (byteLen >= 8192) return 128;
+    if (byteLen >= 2048) return 64;
+    return 32;
+  }
+
+  function openFtcPreview(name, data) {
+    const previewBox = document.getElementById("previewBox");
+    const canvas = document.getElementById("texCanvas");
+    const ctx = canvas.getContext("2d");
+
+    previewBox.style.display = "block";
+    document.getElementById("selectedTitle").textContent = name;
+
+    const dim = getDimensionsFromFtcSize(data.length);
+    canvas.width = dim;
+    canvas.height = dim;
+    document.getElementById("selectedInfo").textContent = `${dim}×${dim} px • ${data.length} octets (PVRTC 4bpp)`;
+
+    const imgData = decodePvrtc4bpp(data, dim, dim);
+    ctx.putImageData(imgData, 0, 0);
+    previewBox.scrollIntoView({ behavior: "smooth" });
+  }
+
+  // Désentrelacement Morton (Z-order) utilisé par les puces GPU Apple PowerVR
+  function mortonIndex(x, y) {
+    let z = 0;
+    for (let i = 0; i < 16; i++) {
+      z |= ((x & (1 << i)) << i) | ((y & (1 << i)) << (i + 1));
+    }
+    return z;
+  }
+
+  function decodePvrtc4bpp(bytes, width, height) {
+    const blocksX = Math.max(2, width >> 2);
+    const blocksY = Math.max(2, height >> 2);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out = new ImageData(width, height);
+    const pixels = out.data;
+
+    const colorA = new Uint8Array(blocksX * blocksY * 4);
+    const colorB = new Uint8Array(blocksX * blocksY * 4);
+    const modData = new Uint32Array(blocksX * blocksY);
+
+    for (let by = 0; by < blocksY; by++) {
+      for (let bx = 0; bx < blocksX; bx++) {
+        const mIdx = mortonIndex(bx, by);
+        const bytePos = mIdx * 8;
+        if (bytePos + 8 > bytes.length) continue;
+
+        const modBits = view.getUint32(bytePos, true);
+        const colorBits = view.getUint32(bytePos + 4, true);
+        const idx = by * blocksX + bx;
+        modData[idx] = modBits;
+
+        // Extraction Couleur A (15 bits bas) et Couleur B (16 bits hauts)
+        const rawA = colorBits & 0x7FFF;
+        const rawB = (colorBits >>> 16) & 0x7FFF;
+        const opaqueA = (colorBits & 0x8000) !== 0;
+        const opaqueB = (colorBits & 0x80000000) !== 0;
+
+        decodeColor15(rawA, opaqueA, colorA, idx * 4);
+        decodeColor15(rawB, opaqueB, colorB, idx * 4);
+      }
+    }
+
+    // Reconstruction des pixels (interpolation bilinéaire simplifiée + modulation)
+    const weights =;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const bx = Math.min(blocksX - 1, x >> 2);
+        const by = Math.min(blocksY - 1, y >> 2);
+        const bIdx = by * blocksX + bx;
+
+        const pxInBlock = (y & 3) * 4 + (x & 3);
+        const modCode = (modData[bIdx] >>> (pxInBlock * 2)) & 3;
+        const w = weights[modCode];
+
+        const cOff = bIdx * 4;
+        const pOff = (y * width + x) * 4;
+
+        pixels[pOff]     = ((8 - w) * colorA[cOff]     + w * colorB[cOff]) >> 3;
+        pixels[pOff + 1] = ((8 - w) * colorA[cOff + 1] + w * colorB[cOff + 1]) >> 3;
+        pixels[pOff + 2] = ((8 - w) * colorA[cOff + 2] + w * colorB[cOff + 2]) >> 3;
+        pixels[pOff + 3] = ((8 - w) * colorA[cOff + 3] + w * colorB[cOff + 3]) >> 3;
+      }
+    }
+    return out;
+  }
+
+  function decodeColor15(raw, isOpaque, dst, offset) {
+    if (isOpaque) {
+      dst[offset]     = ((raw >>> 10) & 0x1F) * 255 / 31;
+      dst[offset + 1] = ((raw >>> 5)  & 0x1F) * 255 / 31;
+      dst[offset + 2] = (raw & 0x1F) * 255 / 31;
+      dst[offset + 3] = 255;
+    } else {
+      dst[offset + 3] = ((raw >>> 12) & 0x07) * 255 / 7;
+      dst[offset]     = ((raw >>> 8)  & 0x0F) * 255 / 15;
+      dst[offset + 1] = ((raw >>> 4)  & 0x0F) * 255 / 15;
+      dst[offset + 2] = (raw & 0x0F) * 255 / 15;
+    }
+  }
+
+  function downloadCurrentPng() {
+    const canvas = document.getElementById("texCanvas");
+    const link = document.createElement("a");
+    const baseName = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name;
+    link.download = baseName.replace(/\.[^/.]+$/, "") + ".png";
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  }
+
+  function downloadCurrentRaw() {
+    const data = singleFtcMode
+      ? singleFtcData
+      : (pakEntries[selectedIndex].modifiedData || new Uint8Array(pakBuffer, pakEntries[selectedIndex].offset, pakEntries[selectedIndex].size));
+    const name = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name.split("/").pop();
+    triggerBlobDownload(data, name);
+  }
+
+       document.getElementById("pngInput").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const targetBytes = singleFtcMode
+          ? singleFtcData.length
+          : pakEntries[selectedIndex].size;
+        const dim = getDimensionsFromFtcSize(targetBytes);
+
+        // Conversion PNG -> FTC PVRTC 4bpp avec Mipmaps
+        const newFtc = encodePngToFtc(img, dim, targetBytes);
+
+        if (singleFtcMode) {
+          singleFtcData = newFtc;
+          openFtcPreview(singleFtcName, singleFtcData);
+          statusLog.textContent = "Logo converti en .ftc (" + newFtc.length + " octets) !";
+        } else {
+          pakEntries[selectedIndex].modifiedData = newFtc;
+          const modCount = pakEntries.filter(x => x.modifiedData !== null).length;
+          document.getElementById("statMod").textContent = modCount;
+          openFtcPreview(pakEntries[selectedIndex].name, newFtc);
+          renderFileList(searchInput.value.toLowerCase());
+          statusLog.textContent = "Fichier remplacé dans models.pak ! Clique sur Compiler pour exporter.";
+        }
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  function encodePngToFtc(img, baseDim, exactTargetBytes) {
+    const outBuffer = new Uint8Array(exactTargetBytes);
+    let writeOffset = 0;
+    let currentDim = baseDim;
+
+    // Génération en cascade du niveau principal + tous les Mipmaps (64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1)
+    while (writeOffset < exactTargetBytes) {
+      const dim = Math.max(1, currentDim);
+      const levelBytes = encodeSingleMipLevel(img, dim);
+
+      const copyLen = Math.min(levelBytes.length, exactTargetBytes - writeOffset);
+      outBuffer.set(levelBytes.subarray(0, copyLen), writeOffset);
+      writeOffset += copyLen;
+
+      if (currentDim <= 1 && writeOffset < exactTargetBytes) {
+        // Remplissage des blocs minimaux PVRTC restants si nécessaire
+        while (writeOffset < exactTargetBytes) {
+          const padLen = Math.min(levelBytes.length, exactTargetBytes - writeOffset);
+          outBuffer.set(levelBytes.subarray(0, padLen), writeOffset);
+          writeOffset += padLen;
+        }
+        break;
+      }
+      currentDim = currentDim >> 1;
+    }
+    return outBuffer;
+  }
+
+  function encodeSingleMipLevel(img, dim) {
+    const tempCanvas = document.createElement("canvas");
+    tempCanvas.width = dim;
+    tempCanvas.height = dim;
+    const ctx = tempCanvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.clearRect(0, 0, dim, dim);
+    ctx.drawImage(img, 0, 0, dim, dim);
+
+    const imgData = ctx.getImageData(0, 0, dim, dim).data;
+    const blocksX = Math.max(2, dim >> 2);
+    const blocksY = Math.max(2, dim >> 2);
+    const totalBlocks = blocksX * blocksY;
+    const levelOut = new Uint8Array(totalBlocks * 8);
+    const view = new DataView(levelOut.buffer);
+
+    for (let by = 0; by < blocksY; by++) {
+      for (let bx = 0; bx < blocksX; bx++) {
+        // Recherche des couleurs min et max (A et B) dans le bloc 4x4
+        let minR = 255, minG = 255, minB = 255, minA = 255;
+        let maxR = 0,   maxG = 0,   maxB = 0,   maxA = 0;
+        let minLum = 99999, maxLum = -1;
+
+        for (let py = 0; py < 4; py++) {
+          for (let px = 0; px < 4; px++) {
+            const x = Math.min(dim - 1, bx * 4 + px);
+            const y = Math.min(dim - 1, by * 4 + py);
+            const idx = (y * dim + x) * 4;
+            const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2], a = imgData[idx + 3];
+            const lum = r * 2 + g * 3 + b + a * 2;
+
+            if (lum < minLum) { minLum = lum; minR = r; minG = g; minB = b; minA = a; }
+            if (lum > maxLum) { maxLum = lum; maxR = r; maxG = g; maxB = b; maxA = a; }
+          }
+        }
+
+        const cA15 = encodeColor15(minR, minG, minB, minA);
+        const cB15 = encodeColor15(maxR, maxG, maxB, maxA);
+        const colorWord = (cA15 & 0xFFFF) | ((cB15 & 0xFFFF) << 16);
+
+        // Calcul des 16 codes de modulation (2 bits par pixel)
+        let modWord = 0;
+        const denom = Math.max(1, maxLum - minLum);
+
+        for (let py = 0; py < 4; py++) {
+          for (let px = 0; px < 4; px++) {
+            const x = Math.min(dim - 1, bx * 4 + px);
+            const y = Math.min(dim - 1, by * 4 + py);
+            const idx = (y * dim + x) * 4;
+            const lum = imgData[idx] * 2 + imgData[idx + 1] * 3 + imgData[idx + 2] + imgData[idx + 3] * 2;
+
+            const ratio = (lum - minLum) / denom;
+            let code = 0;
+            if (ratio > 0.8) code = 3;
+            else if (ratio > 0.5) code = 2;
+            else if (ratio > 0.2) code = 1;
+
+            const bitShift = (py * 4 + px) * 2;
+            modWord |= (code << bitShift);
+          }
+        }
+
+        const mIdx = mortonIndex(bx, by);
+        const bytePos = mIdx * 8;
+        if (bytePos + 8 <= levelOut.length) {
+          view.setUint32(bytePos, modWord >>> 0, true);
+          view.setUint32(bytePos + 4, colorWord >>> 0, true);
+        }
+      }
+    }
+    return levelOut;
+  }
+
+  function encodeColor15(r, g, b, a) {
+    if (a >= 240) {
+      const r5 = (r * 31 / 255) & 0x1F;
+      const g5 = (g * 31 / 255) & 0x1F;
+      const b5 = (b * 31 / 255) & 0x1F;
+      return 0x8000 | (r5 << 10) | (g5 << 5) | b5;
+    } else {
+      const a3 = (a * 7 / 255) & 0x07;
+      const r4 = (r * 15 / 255) & 0x0F;
+      const g4 = (g * 15 / 255) & 0x0F;
+      const b4 = (b * 15 / 255) & 0x0F;
+      return (a3 << 12) | (r4 << 8) | (g4 << 4) | b4;
+    }
+  }
+   function exportModifiedPak() {
+    if (!pakBuffer || pakEntries.length === 0) return;
+    statusLog.textContent = "Compilation du nouveau models.pak en cours...";
+
+    const origView = new DataView(pakBuffer);
+    const origBytes = new Uint8Array(pakBuffer);
+
+    const fileCount = pakEntries.length;
+    const headerSize = 16;
+    const entrySize = 16;
+    const nameTableSize = origView.getUint32(12, true);
+    const tableAndNamesSize = headerSize + (fileCount * entrySize) + nameTableSize;
+
+    // Calcul de la taille totale finale (alignée sur 16 octets pour iOS/GPU)
+    let totalDataBytes = 0;
+    const alignedOffsets = [];
+
+    for (let i = 0; i < fileCount; i++) {
+      const entry = pakEntries[i];
+      const dataLen = entry.modifiedData ? entry.modifiedData.length : entry.size;
+      const currentOffset = tableAndNamesSize + totalDataBytes;
+      alignedOffsets.push(currentOffset);
+
+      const paddedLen = (dataLen + 15) & ~15;
+      totalDataBytes += paddedLen;
+    }
+
+    const finalSize = tableAndNamesSize + totalDataBytes;
+    const outBuffer = new ArrayBuffer(finalSize);
+    const outView = new DataView(outBuffer);
+    const outBytes = new Uint8Array(outBuffer);
+
+    // Copie de l'en-tête XPK (16 octets) et de la table des noms
+    outBytes.set(origBytes.subarray(0, headerSize), 0);
+    const namesStart = headerSize + (fileCount * entrySize);
+    outBytes.set(origBytes.subarray(namesStart, namesStart + nameTableSize), namesStart);
+
+    // Écriture de la nouvelle table d'index + données des 5 779 fichiers
+    for (let i = 0; i < fileCount; i++) {
+      const entry = pakEntries[i];
+      const pos = headerSize + i * entrySize;
+      const newOffset = alignedOffsets[i];
+      const chunk = entry.modifiedData
+        ? entry.modifiedData
+        : origBytes.subarray(entry.offset, entry.offset + entry.size);
+
+      outView.setUint32(pos, newOffset, true);
+      outView.setUint32(pos + 4, chunk.length, true);
+      outView.setUint32(pos + 8, entry.flags, true);
+      outView.setUint32(pos + 12, entry.nameRelOffset, true);
+
+      outBytes.set(chunk, newOffset);
+    }
+
+    triggerBlobDownload(outBytes, "models.pak");
+    statusLog.textContent = "models.pak compilé avec succès (" + (finalSize / (1024 * 1024)).toFixed(1) + " Mo) !";
+  }
+
+  function triggerBlobDownload(uint8Arr, filename) {
+    const blob = new Blob([uint8Arr], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+</script>
+</body>
+</html>
