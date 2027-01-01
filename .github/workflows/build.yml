@@ -137,15 +137,7 @@ jobs:
               NSString *js = [NSString stringWithFormat:@"window.onNativeFileOpened('%@', %lu, '%@')", fname, (unsigned long)self.mappedData.length, b64];
               [self.webView evaluateJavaScript:js completionHandler:nil];
           }
-
-              }
-              NSUInteger headLen = MIN(self.mappedData.length, (NSUInteger)524288);
-              NSData *headData = [self.mappedData subdataWithRange:NSMakeRange(0, headLen)];
-              NSString *b64 = [headData base64EncodedStringWithOptions:0];
-              NSString *fname = [url.lastPathComponent stringByReplacingOccurrencesOfString:@"'" withString:@""];
-              NSString *js = [NSString stringWithFormat:@"window.onNativeFileOpened('%@', %lu, '%@')", fname, (unsigned long)self.mappedData.length, b64];
-              [self.webView evaluateJavaScript:js completionHandler:nil];
-          }
+          
 
           - (void)compileAndSharePakWithMods:(NSArray *)mods {
               if (!self.mappedData) return;
