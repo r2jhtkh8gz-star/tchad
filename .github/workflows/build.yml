@@ -81,6 +81,13 @@ jobs:
                   NSInteger reqId = [body[@"reqId"] integerValue];
                   if (self.mappedData && offset + length <= self.mappedData.length) {
                       NSData *sub = [self.mappedData subdataWithRange:NSMakeRange(offset, length)];
+                                const uint8_t *b = (const uint8_t *)sub.bytes;
+                      if (sub.length > 6 && b[0] == 0x78 && (b[1] == 0x9C || b[1] == 0xDA || b[1] == 0x01)) {
+                          NSData *raw = [sub subdataWithRange:NSMakeRange(2, sub.length - 2)];
+                          NSData *dec = [raw decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+                          if (dec && dec.length > 0) sub = dec;
+                      }
+
                       NSString *b64 = [sub base64EncodedStringWithOptions:0];
                       NSString *js = [NSString stringWithFormat:@"window.onNativeSlice(%ld, '%@')", (long)reqId, b64];
                       [self.webView evaluateJavaScript:js completionHandler:nil];
