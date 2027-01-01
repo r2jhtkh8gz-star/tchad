@@ -382,6 +382,22 @@ jobs:
                 "\n--- a 0x38 ---\n" + hexDump(bytes.subarray(0x38, 0x38 + 64), 64) +
                 "\n--- a entriesStart " + entriesStart + " ---\n" +
                 hexDump(bytes.subarray(entriesStart, entriesStart + 64), 64);
+              (async () => {
+                const firstNameOff = 45903;
+                const bases = [138752, 217588, 93506, 78892];
+                let txt = "\n--- test noms ---\n";
+                for (const b of bases) {
+                  const d = await readNativeSlice(b + firstNameOff, 48);
+                  let s = "";
+                  for (const c of d) { if (c === 0) break; s += (c >= 32 && c <= 126) ? String.fromCharCode(c) : "."; }
+                  txt += "base " + b + " : " + s + "\n";
+                }
+                const around = await readNativeSlice(139380, 96);
+                let s2 = "";
+                for (const c of around) s2 += (c >= 32 && c <= 126) ? String.fromCharCode(c) : "|";
+                txt += "autour de 139380 : " + s2;
+                hexLog.textContent += txt;
+              })();
               renderFileList("");
             }
             searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
