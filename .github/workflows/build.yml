@@ -1,4 +1,4 @@
-name: Creer IPA
+name: Creer FTG Studio IPA
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -14,12 +14,14 @@ jobs:
               @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }
           }
           FIN_FICHIER
+
           cat > AppDelegate.h <<'FIN_FICHIER'
           #import <UIKit/UIKit.h>
           @interface AppDelegate : UIResponder <UIApplicationDelegate>
           @property (nonatomic, strong) UIWindow *window;
           @end
           FIN_FICHIER
+
           cat > AppDelegate.m <<'FIN_FICHIER'
           #import "AppDelegate.h"
           #import "MainViewController.h"
@@ -32,173 +34,548 @@ jobs:
           }
           @end
           FIN_FICHIER
+
           cat > MainViewController.h <<'FIN_FICHIER'
           #import <UIKit/UIKit.h>
           @interface MainViewController : UIViewController
           @end
           FIN_FICHIER
+
           cat > MainViewController.m <<'FIN_FICHIER'
           #import "MainViewController.h"
           #import <WebKit/WebKit.h>
+          @interface MainViewController () <WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+          @property (nonatomic, strong) NSURL *pendingDownloadURL;
+          @end
+
           @implementation MainViewController
           - (void)viewDidLoad {
               [super viewDidLoad];
-              self.view.backgroundColor = UIColor.blackColor;
-              WKWebView *web = [[WKWebView alloc] initWithFrame:self.view.bounds];
+              self.view.backgroundColor = [UIColor colorWithRed:0.05 green:0.07 blue:0.09 alpha:1.0];
+              WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+              [cfg.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
+              WKWebView *web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
               web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              web.navigationDelegate = self;
+              web.UIDelegate = self;
               web.opaque = NO;
-              web.backgroundColor = UIColor.blackColor;
+              web.backgroundColor = self.view.backgroundColor;
               [self.view addSubview:web];
               NSURL *url = [NSBundle.mainBundle URLForResource:@"index" withExtension:@"html"];
               [web loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
           }
           - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+          - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))h {
+              if (@available(iOS 14.5, *)) { if (a.shouldPerformDownload) { h(WKNavigationActionPolicyDownload); return; } }
+              h(WKNavigationActionPolicyAllow);
+          }
+          - (void)webView:(WKWebView *)w decidePolicyForNavigationResponse:(WKNavigationResponse *)r decisionHandler:(void (^)(WKNavigationResponsePolicy))h {
+              if (@available(iOS 14.5, *)) { if (!r.canShowMIMEType) { h(WKNavigationResponsePolicyDownload); return; } }
+              h(WKNavigationResponsePolicyAllow);
+          }
+          - (void)webView:(WKWebView *)w navigationAction:(WKNavigationAction *)a didBecomeDownload:(WKDownload *)d API_AVAILABLE(ios(14.5)) { d.delegate = self; }
+          - (void)webView:(WKWebView *)w navigationResponse:(WKNavigationResponse *)r didBecomeDownload:(WKDownload *)d API_AVAILABLE(ios(14.5)) { d.delegate = self; }
+          - (void)download:(WKDownload *)d decideDestinationUsingResponse:(NSURLResponse *)r suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))h API_AVAILABLE(ios(14.5)) {
+              NSString *p = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+              [NSFileManager.defaultManager removeItemAtPath:p error:nil];
+              self.pendingDownloadURL = [NSURL fileURLWithPath:p];
+              h(self.pendingDownloadURL);
+          }
+          - (void)downloadDidFinish:(WKDownload *)d API_AVAILABLE(ios(14.5)) {
+              if (self.pendingDownloadURL) {
+                  dispatch_async(dispatch_get_main_queue(), ^{
+                      UIActivityViewController *av = [[UIActivityViewController alloc] initWithActivityItems:@[self.pendingDownloadURL] applicationActivities:nil];
+                      [self presentViewController:av animated:YES completion:nil];
+                  });
+              }
+          }
           @end
           FIN_FICHIER
+
           cat > Makefile <<'FIN_FICHIER'
-          TARGET := iphone:clang:latest:14.0
+          TARGET := iphone:clang:latest:15.0
           ARCHS = arm64
           include $(THEOS)/makefiles/common.mk
-          APPLICATION_NAME = BacA4
-          BacA4_FILES = main.m AppDelegate.m MainViewController.m
-          BacA4_FRAMEWORKS = UIKit WebKit
-          BacA4_CFLAGS = -fobjc-arc
-          BacA4_CODESIGN_FLAGS = -Sentitlements.plist
+          APPLICATION_NAME = FTGStudio
+          FTGStudio_FILES = main.m AppDelegate.m MainViewController.m
+          FTGStudio_FRAMEWORKS = UIKit WebKit
+          FTGStudio_CFLAGS = -fobjc-arc
+          FTGStudio_CODESIGN_FLAGS = -Sentitlements.plist
           include $(THEOS_MAKE_PATH)/application.mk
           FIN_FICHIER
+
           cat > control <<'FIN_FICHIER'
-          Package: td.revision.baca4
-          Name: Bac A4
+          Package: td.dls.ftgstudio
+          Name: FTG Studio
           Version: 1.0
           Architecture: iphoneos-arm
-          Description: Revision Bac A4 Tchad
-          Maintainer: eleve
-          Section: Education
+          Description: Lecteur models.pak et convertisseur FTC
+          Maintainer: bagouigui
+          Section: Utilities
           FIN_FICHIER
+
           cat > entitlements.plist <<'FIN_FICHIER'
           <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
           <plist version="1.0"><dict></dict></plist>
           FIN_FICHIER
+
           cat > Resources/Info.plist <<'FIN_FICHIER'
           <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
           <plist version="1.0"><dict>
-          <key>CFBundleExecutable</key><string>BacA4</string>
-          <key>CFBundleIdentifier</key><string>td.revision.baca4</string>
-          <key>CFBundleName</key><string>Bac A4</string>
+          <key>CFBundleExecutable</key><string>FTGStudio</string>
+          <key>CFBundleIdentifier</key><string>td.dls.ftgstudio</string>
+          <key>CFBundleName</key><string>FTG Studio</string>
           <key>CFBundlePackageType</key><string>APPL</string>
           <key>CFBundleShortVersionString</key><string>1.0</string>
           <key>CFBundleVersion</key><string>1</string>
           <key>LSRequiresIPhoneOS</key><true/>
-          <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon</string></array></dict></dict>
           <key>UILaunchScreen</key><dict/>
           </dict></plist>
           FIN_FICHIER
+
           cat > Resources/index.html <<'FIN_FICHIER'
-          <!doctype html>
-          <html lang="fr"><head><meta charset="utf-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-          <title>Révision Bac A4 Tchad</title>
-          <meta name="claude:search" content="Application de révision pour le bac A4 au Tchad. On choisit une matière puis un chapitre pour lire les cours ; un mode caché permet d’ajouter des cours et des boutons.">
-          <style>
-          :root{--bg:#f5f6fa;--c:#fff;--t:#171a2b;--a:#1d3fa6;--m:#667}
-          @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10121b;--c:#1c2030;--t:#eef;--a:#8ea6ff;--m:#aab}}
-          :root[data-theme=dark]{--bg:#10121b;--c:#1c2030;--t:#eef;--a:#8ea6ff;--m:#aab}
-          :root{box-sizing:border-box;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
-          body{margin:0;background:var(--bg);color:var(--t);font:17px/1.5 system-ui,sans-serif;padding:16px}
-          main{max-width:600px;margin:auto}
-          h1{color:var(--a);font-size:1.5rem;user-select:none}
-          button,input,textarea,select{font:inherit;width:100%;box-sizing:border-box;margin:5px 0;padding:13px;border-radius:12px;border:1px solid #8884;background:var(--c);color:var(--t)}
-          button{text-align:left;cursor:pointer}
-          .card{background:var(--c);border-radius:12px;padding:14px;margin:8px 0;white-space:pre-wrap}
-          small{color:var(--m)}
-          body{padding-bottom:110px}
-          h1{background:var(--a);color:var(--bg);padding:20px;border-radius:20px;margin-top:0}
-          #vue.grille{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-          #vue.grille button{height:120px;text-align:center;font-weight:700;border-top:6px solid var(--a)}
-          nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:var(--c);padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
-          nav button{text-align:center}
-          #themes{display:flex;gap:8px}
-          #themes button{height:48px}
-          :root:root:root{--a:#ff6a00;--bg:#0b0b0b;--c:#1c1c1e;--t:#fff;--m:#999;color-scheme:dark}
-          h1{background:none;color:var(--t);padding:0}
-          #vue.grille{display:block}
-          .rang{display:flex;gap:14px;overflow-x:auto;padding-bottom:10px}
-          #vue.grille .rang .carte{flex:0 0 165px;height:220px;border:0;border-radius:24px;text-align:left;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:14px;position:relative}
-          .carte span:first-child{font-size:52px}
-          .carte small{color:#fff;background:#0006;border-radius:12px;padding:8px 12px}
-          #vue.grille .rang .coeur{position:absolute;right:8px;top:8px;width:44px;margin:0;padding:8px;text-align:center;border-radius:50%;border:0;background:#0006}
-          .boite{position:relative;flex:0 0 165px}
-          #vue.grille .boite .carte{width:100%}
-          nav button{color:var(--a)}
-          </style></head><body><main>
-          <h1 id="titre">📚 Bac A4 Tchad</h1><div id="vue"></div><div id="admin" hidden></div>
-          <div id="reglages" hidden><h2>Couleur du thème</h2><div id="themes"></div><small id="etat"></small></div>
-          </main><nav><button id="accueil">🏠 Accueil</button><button id="fav">⭐ Favoris</button><button id="reg">⚙️ Réglages</button></nav><script>(()=>{let L=[{"c": "Littérature française", "m": "Français", "texte": "Les grands mouvements\n• XVIe : Humanisme (Rabelais, Montaigne)\n• XVIIe : Classicisme (Molière, Racine)\n• XVIIIe : Lumières (Voltaire, Rousseau)\n• XIXe : Romantisme (Hugo), Réalisme (Balzac), Naturalisme (Zola), Symbolisme (Verlaine)\n• XXe : Surréalisme (Breton), Existentialisme (Sartre), Absurde (Camus, Ionesco)", "id": "fr1"}, {"c": "Littérature négro-africaine", "m": "Français", "texte": "Littérature orale : contes, mythes, légendes, proverbes, épopées, transmis notamment par les griots.\n\nLittérature moderne : écrite, souvent en langue européenne.\n\nLa Négritude (années 1930) : Césaire, Senghor, Damas défendent la dignité et les valeurs du monde noir contre l’assimilation coloniale.", "id": "fr2"}, {"c": "Thème 1 : conscience nationale, liberté, dignité", "m": "Français", "texte": "La Tragédie du roi Christophe (Césaire, 1963) : après l’indépendance d’Haïti, Christophe veut rendre sa dignité à son peuple, mais son autoritarisme le conduit à l’échec.\n\nL’Étudiant de Soweto (Maoundoé Naindouba, auteur tchadien) : la révolte de la jeunesse contre l’apartheid en Afrique du Sud.", "id": "fr3"}, {"c": "Thème 2 : engagement", "m": "Français", "texte": "L’écrivain engagé prend position sur les problèmes de son temps.\n\nLes Mains sales (Sartre, 1948) : Hugo, jeune intellectuel, doit tuer Hoederer, un dirigeant de son parti. La pièce oppose la pureté des principes à l’efficacité politique.", "id": "fr4"}, {"c": "Thème 3 : rôle de l’écrivain", "m": "Français", "texte": "L’écrivain témoigne, dénonce, éveille les consciences et défend sa culture.\n\n• Cahier d’un retour au pays natal (Césaire, 1939) : révolte et affirmation de la Négritude.\n• Culture et colonisation (Césaire, 1956) : la colonisation détruit les cultures dominées.\n• Le Chemin des ordalies (Laâbi, 1982) : témoignage lié à la prison et à la répression au Maroc.", "id": "fr5"}, {"c": "Thème 4 : condition humaine", "m": "Français", "texte": "La condition humaine : la vie, la souffrance, la liberté, la mort.\n\n• Camus : l’absurde naît entre le besoin de sens de l’homme et le silence du monde ; il répond par la révolte.\n• Les Soleils des indépendances (Kourouma, 1968) : Fama, prince déchu, subit la désillusion après les indépendances.", "id": "fr6"}, {"c": "Dissertation et commentaire composé", "m": "Français", "texte": "DISSERTATION\n1. Analyser le sujet et poser la problématique.\n2. Introduction : amener, citer le sujet, problématique, plan.\n3. Développement : arguments et exemples.\n4. Conclusion : bilan et ouverture.\n\nCOMMENTAIRE COMPOSÉ\n1. Lire et identifier le genre, le ton, les idées.\n2. Introduction : auteur, œuvre, idée générale, axes.\n3. Deux ou trois axes : idée, citation, procédé, interprétation.\n4. Conclusion.", "id": "fr7"}, {"c": "Contraction de texte", "m": "Français", "texte": "• Lire deux fois et trouver la thèse.\n• Repérer les idées principales et les liens logiques.\n• Reformuler avec ses mots, sans donner son avis.\n• Garder l’ordre du texte et la même énonciation.\n• Respecter la longueur demandée (souvent le quart, ±10 %) et indiquer le nombre de mots.", "id": "fr8"}, {"c": "Versification, genres et types de textes", "m": "Français", "texte": "Vers : octosyllabe (8), décasyllabe (10), alexandrin (12).\nRimes : plates AABB, croisées ABAB, embrassées ABBA.\nStrophes : distique (2), tercet (3), quatrain (4).\n\nGenres : roman, poésie, théâtre, essai.\n\nTypes de textes : narratif, descriptif, argumentatif, explicatif, injonctif.", "id": "fr9"}, {"c": "Climat, sols, végétation", "m": "Géographie", "texte": "Trois zones, du nord au sud\n• Saharienne : très sèche, sols sableux et rocheux, oasis.\n• Sahélienne : courte saison des pluies, steppe et épineux.\n• Soudanienne : plus humide, savanes et forêts claires, sols plus fertiles.", "id": "g02"}, {"c": "Population : dynamisme et pesanteurs", "m": "Géographie", "texte": "Dynamisme : population jeune, forte natalité, croissance rapide, villes en expansion.\n\nPesanteurs : inégale répartition (sud dense, nord presque vide), pauvreté, manque d’écoles et de soins, chômage.", "id": "g03"}, {"c": "Agriculture : atouts et contraintes", "m": "Géographie", "texte": "Atouts : terres, eaux (Chari, Logone, lac Tchad), main-d’œuvre.\nCultures : mil, sorgho, maïs, riz, arachide, sésame, coton.\n\nContraintes : sécheresse, pluies irrégulières, outils rudimentaires, criquets et oiseaux, manque d’engrais.", "id": "g04"}, {"c": "Élevage : essor et handicaps", "m": "Géographie", "texte": "Essor : grand cheptel (bovins, ovins, caprins, camelins), vastes pâturages, exportation d’animaux sur pied.\n\nHandicaps : sécheresse, maladies, conflits entre éleveurs et agriculteurs, peu d’industries de transformation.", "id": "g05"}, {"c": "Pêche : difficultés et potentialités", "m": "Géographie", "texte": "Potentialités : lac Tchad, lac Fitri, Chari et Logone, poissons variés.\n\nDifficultés : recul des eaux, surpêche, matériel artisanal, mauvaise conservation, insécurité au lac Tchad.", "id": "g06"}, {"c": "Mines, énergies, industries", "m": "Géographie", "texte": "Mines : natron, or, calcaire.\nÉnergie : pétrole de Doba exploité depuis 2003, oléoduc vers Kribi ; électricité insuffisante.\nIndustries : coton (Moundou), sucre (Sarh), boissons, ciment (Baoré).\n\nLimites : énergie chère, enclavement, peu de capitaux.", "id": "g07"}, {"c": "Transports et communication", "m": "Géographie", "texte": "Routes (peu bitumées), transport aérien (N’Djamena), transport fluvial saisonnier, pas de chemin de fer. Le pays est enclavé et dépend des ports voisins comme Douala.\n\nCommunication : radio, télévision, téléphone mobile, internet encore limité.", "id": "g08"}, {"c": "Commerce, tourisme, artisanat", "m": "Géographie", "texte": "Commerce : exporte pétrole, bétail, coton, gomme arabique, sésame ; importe produits manufacturés et carburants ou denrées.\nTourisme : Ennedi, Ounianga, parc de Zakouma ; freiné par le manque d’infrastructures.\nArtisanat : cuir, poterie, vannerie, tissage.", "id": "g09"}, {"c": "Défis du développement et perspectives", "m": "Géographie", "texte": "Défis : pauvreté, enclavement, climat, dépendance au pétrole, éducation et santé insuffisantes, insécurité.\n\nPerspectives : diversifier l’économie, irriguer, transformer sur place, construire routes et centrales, former la jeunesse, bonne gouvernance.", "id": "g10"}, {"c": "USA : généralités et aspects physiques", "m": "Géographie", "texte": "50 États, capitale Washington, environ 9,8 millions de km², environ 340 millions d’habitants.\n\nRelief : Appalaches à l’est, grandes plaines au centre, Rocheuses à l’ouest.\nEaux : Mississippi-Missouri, Grands Lacs.\nClimats très variés.", "id": "g11"}, {"c": "USA : fondements de la puissance", "m": "Géographie", "texte": "• Vaste territoire et riches ressources\n• Population nombreuse et qualifiée, immigration\n• Capitaux et grandes entreprises\n• Recherche et technologie\n• Dollar\n• Puissance militaire et influence culturelle", "id": "g12"}, {"c": "Relief et hydrographie", "m": "Géographie", "texte": "HYDROGRAPHIE (extrait ; la partie relief reste à ajouter)\n\nCours d’eau temporaires\n• Batha : naît au Ouaddaï, se jette dans le lac Fitri, coule surtout en août et septembre.\n• Bahr Azoum : vient du Soudan, rejoint le Bahr Salamat.\n• Bahr el-Ghazal : ancien cours d’eau, alimenté lors des fortes crues du lac Tchad.\n\nPrincipaux lacs\n• Lac Tchad : région du Lac\n• Lac Fitri : Batha\n• Lac Iro : Moyen-Chari\n• Lac Léré : Mayo-Kebbi Ouest\n• Lacs d’Ounianga : Ennedi\n\nRôle économique : agriculture, élevage, pêche, transport, entreprises.", "id": "geo1"}, {"c": "Bilan de la 2e Guerre mondiale", "m": "Histoire", "texte": "Humain : environ 50 à 60 millions de morts, surtout des civils ; génocide des Juifs ; bombes atomiques sur Hiroshima et Nagasaki (août 1945).\n\nMatériel : villes, usines et transports détruits en Europe et en Asie.\n\nPolitique : l’Europe est affaiblie ; les USA et l’URSS deviennent les deux grandes puissances.", "id": "h01"}, {"c": "Règlement du conflit", "m": "Histoire", "texte": "• Yalta (février 1945) : préparation de l’après-guerre.\n• Potsdam (juillet-août 1945) : Allemagne occupée et divisée en quatre zones, dénazification.\n• Procès de Nuremberg : jugement des chefs nazis.\n• Traités de Paris (1947) avec les alliés de l’Allemagne.", "id": "h02"}, {"c": "Naissance de l’ONU", "m": "Histoire", "texte": "Charte signée à San Francisco le 26 juin 1945, en vigueur le 24 octobre 1945. Siège : New York.\n\nButs : paix, sécurité, droits de l’homme, coopération.\n\nOrganes : Assemblée générale, Conseil de sécurité (5 membres permanents : USA, URSS puis Russie, Royaume-Uni, France, Chine), Secrétariat, Cour internationale de justice, Conseil économique et social, Conseil de tutelle.", "id": "h03"}, {"c": "La guerre froide", "m": "Histoire", "texte": "Affrontement sans guerre directe entre le bloc de l’Ouest (USA) et le bloc de l’Est (URSS), de 1947 à 1991.\n\n• 1947 : doctrine Truman, plan Marshall\n• 1948-1949 : blocus de Berlin\n• 1949 : OTAN ; 1955 : pacte de Varsovie\n• 1950-1953 : guerre de Corée\n• 1962 : crise de Cuba", "id": "h04"}, {"c": "La détente", "m": "Histoire", "texte": "Période d’apaisement entre l’Est et l’Ouest (environ 1963-1979).\n\n• 1963 : « téléphone rouge »\n• 1968 : traité de non-prolifération nucléaire\n• 1972 : accords SALT I\n• 1975 : accords d’Helsinki\n\nFin : intervention soviétique en Afghanistan (1979).", "id": "h05"}, {"c": "Facteurs de la décolonisation de l’Afrique", "m": "Histoire", "texte": "Internes\n• Montée du nationalisme, partis et syndicats\n• Rôle des élites instruites et des anciens combattants\n• Refus du travail forcé et des injustices\n\nExternes\n• Affaiblissement de l’Europe par la guerre\n• Charte de l’Atlantique (1941) et ONU : droit des peuples\n• Anticolonialisme des USA et de l’URSS\n• Indépendances en Asie et conférence de Bandung (1955)", "id": "h06"}, {"c": "Étapes de la décolonisation en Afrique noire française", "m": "Histoire", "texte": "• 1944 : conférence de Brazzaville (réformes, sans indépendance)\n• 1946 : Union française ; naissance du RDA\n• 1956 : loi-cadre Defferre (autonomie interne)\n• 1958 : référendum sur la Communauté ; la Guinée vote non et devient indépendante\n• 1960 : indépendance de la plupart des colonies", "id": "h07"}, {"c": "La décolonisation du Tchad", "m": "Histoire", "texte": "• 1940 : avec Félix Éboué, le Tchad rallie la France libre\n• 1947 : création du PPT-RDA, dirigé par Gabriel Lisette\n• 28 novembre 1958 : proclamation de la République\n• 1959 : François Tombalbaye dirige le gouvernement\n• 11 août 1960 : indépendance, Tombalbaye président", "id": "h08"}, {"c": "Problèmes de l’Afrique indépendante", "m": "Histoire", "texte": "Politiques : coups d’État, partis uniques, guerres civiles, conflits de frontières.\n\nÉconomiques : dépendance aux matières premières, dette, peu d’industries.\n\nSociaux : pauvreté, maladies, analphabétisme, réfugiés.", "id": "h09"}, {"c": "L’Union africaine", "m": "Histoire", "texte": "L’OUA est créée le 25 mai 1963 à Addis-Abeba. L’Union africaine la remplace en 2002 (lancement à Durban). Siège : Addis-Abeba.\n\nButs : unité, paix, développement, intégration.\n\nOrganes : Conférence des chefs d’État, Conseil exécutif, Commission, Parlement panafricain, Conseil de paix et de sécurité.", "id": "h10"}, {"c": "Rappel : causes de la 2e Guerre mondiale", "m": "Histoire", "texte": "La guerre éclate en Europe le 1er septembre 1939 et se termine le 2 septembre 1945. Elle oppose l’Axe (Allemagne, Italie, Japon) aux Alliés (France, Royaume-Uni, États-Unis, URSS), qui sont vainqueurs.\n\nCauses profondes\n• La crise de 1929, qui favorise les régimes dictatoriaux et expansionnistes.\n• La violation du traité de Versailles par Hitler, qui le considère comme un « diktat ».\n• L’impuissance de la SDN face aux agresseurs.\n\nCause immédiate\n• L’invasion de la Pologne le 1er septembre 1939.", "id": "his0"}, {"c": "Rappel : traité de Versailles et SDN", "m": "Histoire", "texte": "Traité de Versailles : signé le 28 juin 1919 pour sanctionner l’Allemagne.\nPrincipaux dirigeants : Wilson (USA), Clemenceau (France), Lloyd George (Royaume-Uni), Orlando (Italie).\n\nDécisions\n• L’Alsace-Lorraine revient à la France.\n• Désarmement et démilitarisation.\n• Réparations (132 milliards de marks-or, fixés en 1921).\n\nSDN : idée de Wilson, en activité à partir du 10 janvier 1920, siège à Genève. But : maintenir la paix.\n\nÉchec : absence des USA (et de l’URSS jusqu’en 1934), pas d’armée, retrait d’États comme l’Allemagne et l’Italie.", "id": "his1"}, {"c": "Hassan", "m": "Hassan", "texte": "Hhahahhqsbaajajajabzjs", "id": "mybf2v6q"}, {"c": "Hassan", "m": "Hassan", "texte": "", "id": "mybf2vtd"}, {"c": "Conscience et inconscience", "m": "Philosophie", "texte": "La conscience : savoir que l’on pense et agit. Descartes : « Je pense, donc je suis. »\n\nL’inconscient (Freud) : désirs refoulés qui agissent à notre insu (rêves, lapsus). Ça, Moi, Surmoi.\n\nDébat : l’homme est-il maître de lui ? Sartre refuse l’inconscient au nom de la liberté.", "id": "p02"}, {"c": "Autrui", "m": "Philosophie", "texte": "Autrui : un autre moi, semblable et différent.\nSartre : autrui est nécessaire pour me connaître, mais son regard peut me figer.\nLévinas : le visage d’autrui m’appelle à la responsabilité.", "id": "p03"}, {"c": "Langage et communication", "m": "Philosophie", "texte": "Le langage : système de signes permettant d’exprimer la pensée.\nDescartes : il distingue l’homme de l’animal.\nSaussure : le signe unit un signifiant et un signifié.\nBergson : les mots ne disent pas toute la richesse de ce que l’on ressent.", "id": "p04"}, {"c": "Nature, culture, civilisation", "m": "Philosophie", "texte": "Nature : l’inné. Culture : ce qui est acquis (langue, coutumes, arts).\nLévi-Strauss : l’interdit de l’inceste fait le lien entre nature et culture.\nCivilisation : ensemble des réalisations d’une société. Éviter l’ethnocentrisme.", "id": "p05"}, {"c": "Travail et question sociale", "m": "Philosophie", "texte": "Le travail transforme la nature et l’homme lui-même (Hegel).\nMarx : dans le capitalisme, l’ouvrier est aliéné et exploité.\nQuestion sociale : inégalités, chômage, droits des travailleurs.", "id": "p06"}, {"c": "Développement et idée de progrès", "m": "Philosophie", "texte": "Progrès : passage à un état jugé meilleur (Condorcet y croit).\nRousseau : le progrès des sciences et des arts n’a pas rendu les hommes meilleurs.\nLe développement doit être humain et durable.", "id": "p07"}, {"c": "L’État et les grandes doctrines politiques", "m": "Philosophie", "texte": "Hobbes : un État fort met fin à la guerre de tous contre tous.\nRousseau : la souveraineté appartient au peuple.\nLibéralisme : libertés individuelles. Socialisme : égalité. Anarchisme : refus de l’État.", "id": "p08"}, {"c": "Les grandes doctrines morales", "m": "Philosophie", "texte": "Eudémonisme (Aristote) : le bonheur par la vertu.\nHédonisme (Épicure) : le plaisir mesuré.\nStoïcisme : maîtriser ce qui dépend de nous.\nKant : agir par devoir.\nUtilitarisme (Bentham, Mill) : le bonheur du plus grand nombre.", "id": "p09"}, {"c": "Relations internationales et mondialisation", "m": "Philosophie", "texte": "Relations entre États : coopération et rivalités.\nKant propose une paix fondée sur le droit et une fédération d’États.\nMondialisation : échanges à l’échelle du monde ; chances (savoir, commerce) et risques (inégalités, perte d’identité).", "id": "p10"}, {"c": "Droit, justice et violence", "m": "Philosophie", "texte": "Droit : règles d’une société (droit positif) ; droit naturel : droits liés à la nature humaine.\nJustice : donner à chacun ce qui lui est dû ; égalité et équité.\nViolence : usage de la force qui porte atteinte. Weber : l’État a le monopole de la violence légitime.", "id": "p11"}, {"c": "Méthode : dissertation et commentaire", "m": "Philosophie", "texte": "Dissertation : définir les termes, poser le problème, plan (thèse, antithèse, synthèse), références, conclusion qui répond.\n\nCommentaire : dégager le thème, la thèse et la structure ; expliquer l’argumentation ; discuter son intérêt et ses limites.", "id": "p12"}, {"c": "Philosophie et psychologie", "m": "Philosophie", "texte": "DÉFINITION DE LA PHILOSOPHIE\n\nÉtymologie : du grec philia (amour) et sophia (sagesse). Pythagore refusa d’être appelé sage et se dit « ami de la sagesse ».\n\nPour Karl Jaspers, l’essence de la philosophie est la recherche de la vérité, non sa possession. Les questions y sont plus essentielles que les réponses.\n\nLa sagesse\n• Sens théorique : la connaissance.\n• Sens pratique : la prudence, vivre en harmonie avec soi-même et la société.", "id": "phi1"}],cb=null;try{L=JSON.parse(localStorage.getItem("bac"))||L}catch(e){}
-          const save=()=>{localStorage.setItem("bac",JSON.stringify(L));emit()};
-          const emit=()=>cb&&cb({docs:L.map(r=>({id:r.id,data:()=>r}))});
-          window.claude={use:async()=>({doc:p=>{const id=p.split("/")[1];return{set:async d=>{L=L.filter(r=>r.id!==id).concat({...d,id});save()},delete:async()=>{L=L.filter(r=>r.id!==id);save()}}},collection:()=>({onSnapshot:f=>{cb=f;emit()}})})}})();</script>
-          <script>
-          const P={
-          "Histoire":["Bilan de la 2e Guerre mondiale","Règlement du conflit","Naissance de l’ONU","La guerre froide","La détente","Facteurs de la décolonisation de l’Afrique","Étapes de la décolonisation en Afrique noire française","La décolonisation du Tchad","Problèmes de l’Afrique indépendante","L’Union africaine"],
-          "Géographie":["Relief et hydrographie","Climat, sols, végétation","Population : dynamisme et pesanteurs","Agriculture : atouts et contraintes","Élevage : essor et handicaps","Pêche : difficultés et potentialités","Mines, énergies, industries","Transports et communication","Commerce, tourisme, artisanat","Défis du développement et perspectives","USA : généralités et aspects physiques","USA : fondements de la puissance"],
-          "Philosophie":["Philosophie et psychologie","Conscience et inconscience","Autrui","Langage et communication","Nature, culture, civilisation","Travail et question sociale","Développement et idée de progrès","L’État et les grandes doctrines politiques","Les grandes doctrines morales","Relations internationales et mondialisation","Droit, justice et violence","Méthode : dissertation et commentaire"],
-          "Français":["Littérature française","Littérature négro-africaine","Thème 1 : conscience nationale, liberté, dignité","Thème 2 : engagement","Thème 3 : rôle de l’écrivain","Thème 4 : condition humaine","Dissertation et commentaire composé","Contraction de texte","Versification, genres et types de textes"]};
-          let db=null,ajouts=[],mat=null,chap=null,taps=0,seulFavoris=false;
-          const STYLE={"Histoire":["🏛️","#a29bfe","#6c5ce7"],"Géographie":["🌍","#fdcb6e","#e17055"],"Philosophie":["🤔","#2ecc9a","#00795f"],"Français":["📖","#ff7675","#d63031"]};
-          function lire(){try{const f=JSON.parse(localStorage.getItem("favoris"));return Array.isArray(f)?f:[]}catch(e){return []}}
-          const $=id=>document.getElementById(id);
-          function el(tag,txt,parent,fn){const e=document.createElement(tag);e.textContent=txt;if(fn)e.onclick=fn;parent.appendChild(e);return e}
-          const matieres=()=>[...new Set([...Object.keys(P),...ajouts.map(a=>a.m)])];
-          const chapitres=m=>[...new Set([...(P[m]||[]),...ajouts.filter(a=>a.m===m).map(a=>a.c)])];
-          function voir(){
-          const v=$("vue");v.textContent="";v.className=mat?"":"grille";
-          if(!mat){const favs=lire();
-          const rang=(titre,liste)=>{el("h2",titre,v);if(!liste.length){el("p","Touchez ♡ pour ajouter un favori.",v);return}const r=el("div","",v);r.className="rang";liste.forEach(m=>{const bo=el("div","",r);bo.className="boite";const b=el("button","",bo,()=>{mat=m;voir()});b.className="carte";const s=STYLE[m]||["📘","#a29bfe","#6c5ce7"];b.style.background="linear-gradient("+s[1]+","+s[2]+")";el("span",s[0],b);el("strong",m,b);el("small","Commencer ›",b);const h=el("button",favs.includes(m)?"❤️":"🤍",bo,()=>{const f=lire();try{localStorage.setItem("favoris",JSON.stringify(f.includes(m)?f.filter(x=>x!==m):[...f,m]))}catch(e){}voir()});h.className="coeur";h.setAttribute("aria-label","Favori "+m)})};
-          if(!seulFavoris)rang("Mes Matières",matieres());rang("Mes Favoris ⭐",matieres().filter(m=>favs.includes(m)))}
-          else if(!chap){el("button","← Matières",v,()=>{mat=null;voir()});el("h2",mat,v);chapitres(mat).forEach(c=>el("button",c,v,()=>{chap=c;voir()}))}
-          else{el("button","← "+mat,v,()=>{chap=null;voir()});el("h2",chap,v);
-          const l=ajouts.filter(a=>a.m===mat&&a.c===chap);
-          if(!l.length)el("p","Cours pas encore ajouté.",v);
-          l.forEach(a=>{el("div",a.texte,v).className="card";if(!$("admin").hidden){el("button","✏️ Modifier",v,()=>remplir(a));
-          let sur=false;const b=el("button","🗑️ Supprimer",v,async()=>{if(!sur){sur=true;b.textContent="Confirmer la suppression";return}try{await db.doc("cours/"+a.id).delete()}catch(e){b.textContent="Suppression refusée"}})}})}
-          }
-          let enEdition=null,champs;
-          function formulaire(){
-          const a=$("admin");el("h2","Ajouter un cours ou un bouton",a);
-          const champ=(tag,ph)=>{const e=el(tag,"",a);e.placeholder=ph;return e};
-          champs={m:champ("input","Matière (ex. Histoire ou un nouveau bouton)"),c:champ("input","Chapitre (nom du bouton)"),texte:champ("textarea","Texte du cours")};
-          champs.texte.rows=8;
-          const msg=el("small","",a);
-          el("button","💾 Enregistrer",a,async()=>{
-          const d={m:champs.m.value.trim(),c:champs.c.value.trim(),texte:champs.texte.value.trim()};
-          if(!d.m||!d.c){msg.textContent="Écrivez la matière et le chapitre.";return}
-          if(!db){msg.textContent="Enregistrement indisponible ici.";return}
-          try{await db.doc("cours/"+(enEdition||Date.now().toString(36))).set(d);enEdition=null;champs.texte.value="";msg.textContent="Enregistré ✅"}catch(e){msg.textContent="Enregistrement refusé ou échoué."}});
-          }
-          function remplir(x){enEdition=x.id;champs.m.value=x.m;champs.c.value=x.c;champs.texte.value=x.texte;champs.texte.focus()}
-          $("titre").onclick=()=>{if(++taps>=5){taps=0;const a=$("admin");a.hidden=!a.hidden;enEdition=null;if(!a.hidden){champs.m.value=mat||"";champs.c.value=chap||"";champs.texte.value=""}voir()}};
-          formulaire();voir();
-          function couleur(c){const s=document.documentElement.style;if(c)s.setProperty("--a",c);else s.removeProperty("--a")}
-          [["Bleu","#3b6ef5"],["Vert","#159a5b"],["Rouge","#e0454f"],["Violet","#8b5cf6"],["Orange","#e07b12"]].forEach(([n,c])=>{const b=el("button","",$("themes"),()=>{couleur(c);try{localStorage.setItem("couleur",c);$("etat").textContent=n+" sauvegardé ✅"}catch(e){$("etat").textContent="Sauvegarde impossible sur cet appareil."}});b.style.background=c;b.setAttribute("aria-label",n)});
-          try{couleur(localStorage.getItem("couleur"))}catch(e){}
-          $("reg").onclick=()=>{$("reglages").hidden=false;$("vue").hidden=true;$("admin").hidden=true;voir()};
-          $("fav").onclick=()=>{seulFavoris=true;$("reglages").hidden=true;$("vue").hidden=false;mat=chap=null;voir()};
-          $("accueil").onclick=()=>{seulFavoris=false;$("reglages").hidden=true;$("vue").hidden=false;mat=chap=null;voir()};
-          (async()=>{db=window.claude?await window.claude.use("db"):null;
-          if(db)db.collection("cours").onSnapshot(s=>{ajouts=s.docs.map(d=>({...d.data(),id:d.id}));voir()},()=>{})})();
-          </script></body></html>
+          <!DOCTYPE html>
+          <html lang="fr">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+            <title>FTG Pak & FTC Studio</title>
+            <style>
+              :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --accent:#00d26a; --accent-dark:#009e4f; --text:#e6edf3; --muted:#8b949e; }
+              * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,sans-serif; }
+              body { background:var(--bg); color:var(--text); padding:calc(14px + env(safe-area-inset-top)) 14px 80px; }
+              header { display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:14px; }
+              header h1 { font-size:18px; font-weight:700; color:var(--accent); }
+              .badge { background:#1f2937; color:var(--accent); padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; border:1px solid var(--border); }
+              .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:14px; }
+              .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; width:100%; padding:12px; border-radius:10px; border:none; font-size:14px; font-weight:600; cursor:pointer; }
+              .btn-primary { background:var(--accent); color:#051b0e; }
+              .btn-secondary { background:#21262d; color:var(--text); border:1px solid var(--border); }
+              .btn-sm { padding:8px 10px; font-size:12px; width:auto; }
+              .row { display:flex; gap:8px; margin-top:10px; }
+              input[type="text"] { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:#0d1117; color:var(--text); font-size:14px; margin-top:10px; }
+              .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; text-align:center; }
+              .stat-box { background:#0d1117; padding:8px; border-radius:8px; border:1px solid var(--border); }
+              .stat-val { font-size:15px; font-weight:700; color:var(--accent); }
+              .stat-lbl { font-size:11px; color:var(--muted); }
+              #fileList { max-height:310px; overflow-y:auto; margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+              .file-item { display:flex; justify-content:space-between; align-items:center; background:#0d1117; padding:10px; border-radius:8px; border:1px solid var(--border); font-size:13px; }
+              .file-item.modified { border-color:var(--accent); }
+              .file-name { font-weight:600; word-break:break-all; }
+              .file-meta { font-size:11px; color:var(--muted); }
+              #previewBox { display:none; text-align:center; }
+              canvas { background-image:linear-gradient(45deg,#1c2128 25%,transparent 25%),linear-gradient(-45deg,#1c2128 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1c2128 75%),linear-gradient(-45deg,transparent 75%,#1c2128 75%); background-size:16px 16px; background-position:0 0,0 8px,8px -8px,-8px 0; border:1px solid var(--border); border-radius:8px; width:160px; height:160px; image-rendering:pixelated; margin:10px auto; display:block; }
+              #statusLog { font-size:12px; color:var(--muted); margin-top:8px; text-align:center; }
+            </style>
+          </head>
+          <body>
+            <header><h1>FTG Pak & FTC Studio</h1><span class="badge">XPK v29 • PVRTC</span></header>
+            <div class="card">
+              <input type="file" id="pakInput" accept=".pak,.ftc" hidden />
+              <button class="btn btn-primary" onclick="document.getElementById('pakInput').click()">📂 Ouvrir models.pak ou .ftc</button>
+              <div id="statusLog">Prêt. Sélectionne ton archive DLS 19.</div>
+              <div class="stats" id="pakStats" style="display:none;">
+                <div class="stat-box"><div class="stat-val" id="statFiles">0</div><div class="stat-lbl">Fichiers</div></div>
+                <div class="stat-box"><div class="stat-val" id="statMod">0</div><div class="stat-lbl">Modifiés</div></div>
+                <div class="stat-box"><div class="stat-val" id="statSize">0 Mo</div><div class="stat-lbl">Taille</div></div>
+              </div>
+              <input type="text" id="searchInput" placeholder="🔍 Rechercher (ex: 888.ftc, logo, kit...)" style="display:none;" />
+              <div id="fileList"></div>
+              <div class="row" id="exportRow" style="display:none;">
+                <button class="btn btn-primary" onclick="exportModifiedPak()">💾 Compiler & Télécharger models.pak</button>
+              </div>
+            </div>
+            <div class="card" id="previewBox">
+              <h3 id="selectedTitle" style="font-size:15px;margin-bottom:4px;">Aperçu Texture</h3>
+              <div id="selectedInfo" class="file-meta">64x64 • 2816 octets</div>
+              <canvas id="texCanvas" width="64" height="64"></canvas>
+              <input type="file" id="pngInput" accept="image/png,image/jpeg" hidden />
+              <div class="row">
+                <button class="btn btn-secondary" onclick="downloadCurrentPng()">⬇️ Exporter PNG</button>
+                <button class="btn btn-primary" onclick="document.getElementById('pngInput').click()">🔄 Remplacer (PNG → FTC)</button>
+              </div>
+              <div class="row"><button class="btn btn-secondary" onclick="downloadCurrentRaw()">📦 Extraire brut</button></div>
+            </div>
+            <script>
+              let pakBuffer = null;
+              let pakEntries = [];
+              let selectedIndex = -1;
+              let singleFtcMode = false;
+              let singleFtcData = null;
+              let singleFtcName = "";
+
+              const statusLog = document.getElementById("statusLog");
+              const fileList = document.getElementById("fileList");
+              const searchInput = document.getElementById("searchInput");
+
+              document.getElementById("pakInput").addEventListener("change", async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                statusLog.textContent = "Lecture de " + file.name + "...";
+                const buffer = await file.arrayBuffer();
+
+                if (file.name.toLowerCase().endsWith(".ftc")) {
+                  singleFtcMode = true;
+                  singleFtcData = new Uint8Array(buffer);
+                  singleFtcName = file.name;
+                  document.getElementById("pakStats").style.display = "none";
+                  searchInput.style.display = "none";
+                  document.getElementById("exportRow").style.display = "none";
+                  fileList.innerHTML = "";
+                  statusLog.textContent = "Fichier .ftc chargé (" + singleFtcData.length + " octets).";
+                  openFtcPreview(singleFtcName, singleFtcData);
+                  return;
+                }
+
+                singleFtcMode = false;
+                pakBuffer = buffer;
+                parseXpkArchive(buffer, file.name);
+              });
+
+              function parseXpkArchive(buffer, fileName) {
+                const view = new DataView(buffer);
+                const bytes = new Uint8Array(buffer);
+
+                if (bytes[0] !== 0x00 || bytes[1] !== 0x4B || bytes[2] !== 0x50 || bytes[3] !== 0x58) {
+                  statusLog.textContent = "Erreur : archive XPK invalide.";
+                  return;
+                }
+
+                const version = view.getUint32(4, true);
+                const fileCount = view.getUint32(8, true);
+                const nameTableSize = view.getUint32(12, true);
+
+                pakEntries = [];
+                const headerSize = 16;
+                const entrySize = 16;
+                const namesStart = headerSize + (fileCount * entrySize);
+                const decoder = new TextDecoder("utf-8");
+
+                for (let i = 0; i < fileCount; i++) {
+                  const pos = headerSize + i * entrySize;
+                  if (pos + entrySize > buffer.byteLength) break;
+
+                  const dataOffset = view.getUint32(pos, true);
+                  const dataSize = view.getUint32(pos + 4, true);
+                  const flagVal = view.getUint32(pos + 8, true);
+                  const nameRelOffset = view.getUint32(pos + 12, true);
+
+                  let fullName = "fichier_" + i + ".bin";
+                  const absNamePos = namesStart + nameRelOffset;
+                  if (absNamePos < buffer.byteLength) {
+                    let end = absNamePos;
+                    while (end < buffer.byteLength && bytes[end] !== 0) end++;
+                    const d = decoder.decode(bytes.subarray(absNamePos, end)).trim();
+                    if (d.length > 0) fullName = d;
+                  }
+
+                  pakEntries.push({
+                    index: i,
+                    name: fullName,
+                    offset: dataOffset,
+                    size: dataSize,
+                    flags: flagVal,
+                    nameRelOffset: nameRelOffset,
+                    modifiedData: null
+                  });
+                }
+
+                document.getElementById("pakStats").style.display = "grid";
+                document.getElementById("statFiles").textContent = pakEntries.length;
+                document.getElementById("statMod").textContent = "0";
+                document.getElementById("statSize").textContent = (buffer.byteLength / (1024 * 1024)).toFixed(1) + " Mo";
+                searchInput.style.display = "block";
+                document.getElementById("exportRow").style.display = "flex";
+                statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length + " fichiers)";
+                renderFileList("");
+              }
+
+              searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
+
+              function renderFileList(query) {
+                fileList.innerHTML = "";
+                pakEntries.filter(item => item.name.toLowerCase().includes(query)).slice(0, 120).forEach(item => {
+                  const div = document.createElement("div");
+                  div.className = "file-item" + (item.modifiedData ? " modified" : "");
+                  const currentSize = item.modifiedData ? item.modifiedData.length : item.size;
+                  div.innerHTML = '<div><div class="file-name">' + item.name + '</div><div class="file-meta">' + currentSize + ' octets ' + (item.modifiedData ? '• MODIFIÉ' : '') + '</div></div><button class="btn btn-secondary btn-sm" onclick="selectEntry(' + item.index + ')">Ouvrir</button>';
+                  fileList.appendChild(div);
+                });
+              }
+
+              function selectEntry(idx) {
+                selectedIndex = idx;
+                const entry = pakEntries[idx];
+                const data = entry.modifiedData || new Uint8Array(pakBuffer, entry.offset, entry.size);
+                openFtcPreview(entry.name, data);
+              }
+
+              function getDimensionsFromFtcSize(b) {
+                const s = [
+                  { dim: 512, bytes: 174768 },
+                  { dim: 256, bytes: 43704 },
+                  { dim: 128, bytes: 10944 },
+                  { dim: 64,  bytes: 2816 },
+                  { dim: 32,  bytes: 768 },
+                  { dim: 16,  bytes: 256 }
+                ];
+                for (const x of s) {
+                  if (b === x.bytes || b === (x.dim * x.dim) / 2) return x.dim;
+                }
+                if (b >= 131072) return 512;
+                if (b >= 32768) return 256;
+                if (b >= 8192) return 128;
+                if (b >= 2048) return 64;
+                return 32;
+              }
+
+              function openFtcPreview(name, data) {
+                const pb = document.getElementById("previewBox");
+                const c = document.getElementById("texCanvas");
+                const ctx = c.getContext("2d");
+                pb.style.display = "block";
+                document.getElementById("selectedTitle").textContent = name;
+                const dim = getDimensionsFromFtcSize(data.length);
+                c.width = dim;
+                c.height = dim;
+                document.getElementById("selectedInfo").textContent = dim + "×" + dim + " px • " + data.length + " octets (PVRTC 4bpp)";
+                ctx.putImageData(decodePvrtc4bpp(data, dim, dim), 0, 0);
+                pb.scrollIntoView({ behavior: "smooth" });
+              }
+
+              function mortonIndex(x, y) {
+                let z = 0;
+                for (let i = 0; i < 16; i++) {
+                  z |= ((x & (1 << i)) << i) | ((y & (1 << i)) << (i + 1));
+                }
+                return z;
+              }
+
+              function decodePvrtc4bpp(bytes, width, height) {
+                const bxCount = Math.max(2, width >> 2);
+                const byCount = Math.max(2, height >> 2);
+                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                const out = new ImageData(width, height);
+                const px = out.data;
+
+                const cA = new Uint8Array(bxCount * byCount * 4);
+                const cB = new Uint8Array(bxCount * byCount * 4);
+                const mod = new Uint32Array(bxCount * byCount);
+
+                for (let by = 0; by < byCount; by++) {
+                  for (let bx = 0; bx < bxCount; bx++) {
+                    const bp = mortonIndex(bx, by) * 8;
+                    if (bp + 8 > bytes.length) continue;
+                    const idx = by * bxCount + bx;
+                    mod[idx] = view.getUint32(bp, true);
+                    const cb = view.getUint32(bp + 4, true);
+                    decodeColor15(cb & 0x7FFF, (cb & 0x8000) !== 0, cA, idx * 4);
+                    decodeColor15((cb >>> 16) & 0x7FFF, (cb & 0x80000000) !== 0, cB, idx * 4);
+                  }
+                }
+
+                const wArr =;
+                for (let y = 0; y < height; y++) {
+                  for (let x = 0; x < width; x++) {
+                    const bIdx = Math.min(byCount - 1, y >> 2) * bxCount + Math.min(bxCount - 1, x >> 2);
+                    const w = wArr[(mod[bIdx] >>> (((y & 3) * 4 + (x & 3)) * 2)) & 3];
+                    const cOff = bIdx * 4;
+                    const pOff = (y * width + x) * 4;
+                    px[pOff]     = ((8 - w) * cA[cOff]     + w * cB[cOff]) >> 3;
+                    px[pOff + 1] = ((8 - w) * cA[cOff + 1] + w * cB[cOff + 1]) >> 3;
+                    px[pOff + 2] = ((8 - w) * cA[cOff + 2] + w * cB[cOff + 2]) >> 3;
+                    px[pOff + 3] = ((8 - w) * cA[cOff + 3] + w * cB[cOff + 3]) >> 3;
+                  }
+                }
+                return out;
+              }
+
+              function decodeColor15(raw, op, dst, o) {
+                if (op) {
+                  dst[o]     = ((raw >>> 10) & 0x1F) * 255 / 31;
+                  dst[o + 1] = ((raw >>> 5)  & 0x1F) * 255 / 31;
+                  dst[o + 2] = (raw & 0x1F) * 255 / 31;
+                  dst[o + 3] = 255;
+                } else {
+                  dst[o + 3] = ((raw >>> 12) & 0x07) * 255 / 7;
+                  dst[o]     = ((raw >>> 8)  & 0x0F) * 255 / 15;
+                  dst[o + 1] = ((raw >>> 4)  & 0x0F) * 255 / 15;
+                  dst[o + 2] = (raw & 0x0F) * 255 / 15;
+                }
+              }
+
+              function downloadCurrentPng() {
+                const c = document.getElementById("texCanvas");
+                const l = document.createElement("a");
+                const bn = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name;
+                l.download = bn.replace(/\.[^/.]+$/, "") + ".png";
+                l.href = c.toDataURL("image/png");
+                l.click();
+              }
+
+              function downloadCurrentRaw() {
+                const d = singleFtcMode
+                  ? singleFtcData
+                  : (pakEntries[selectedIndex].modifiedData || new Uint8Array(pakBuffer, pakEntries[selectedIndex].offset, pakEntries[selectedIndex].size));
+                triggerBlobDownload(d, singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name.split("/").pop());
+              }
+
+              document.getElementById("pngInput").addEventListener("change", (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const r = new FileReader();
+                r.onload = (ev) => {
+                  const img = new Image();
+                  img.onload = () => {
+                    const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size;
+                    const dim = getDimensionsFromFtcSize(tb);
+                    const nf = encodePngToFtc(img, dim, tb);
+                    if (singleFtcMode) {
+                      singleFtcData = nf;
+                      openFtcPreview(singleFtcName, singleFtcData);
+                      statusLog.textContent = "Converti en .ftc (" + nf.length + " octets) !";
+                    } else {
+                      pakEntries[selectedIndex].modifiedData = nf;
+                      document.getElementById("statMod").textContent = pakEntries.filter(x => x.modifiedData !== null).length;
+                      openFtcPreview(pakEntries[selectedIndex].name, nf);
+                      renderFileList(searchInput.value.toLowerCase());
+                      statusLog.textContent = "Remplacé ! Clique sur Compiler.";
+                    }
+                  };
+                  img.src = ev.target.result;
+                };
+                r.readAsDataURL(file);
+              });
+
+              function encodePngToFtc(img, baseDim, exactBytes) {
+                const out = new Uint8Array(exactBytes);
+                let wo = 0, cd = baseDim;
+                while (wo < exactBytes) {
+                  const d = Math.max(1, cd);
+                  const lb = encodeSingleMipLevel(img, d);
+                  const cl = Math.min(lb.length, exactBytes - wo);
+                  out.set(lb.subarray(0, cl), wo);
+                  wo += cl;
+                  if (cd <= 1 && wo < exactBytes) {
+                    while (wo < exactBytes) {
+                      const pl = Math.min(lb.length, exactBytes - wo);
+                      out.set(lb.subarray(0, pl), wo);
+                      wo += pl;
+                    }
+                    break;
+                  }
+                  cd = cd >> 1;
+                }
+                return out;
+              }
+
+              function encodeSingleMipLevel(img, dim) {
+                const tc = document.createElement("canvas");
+                tc.width = dim;
+                tc.height = dim;
+                const ctx = tc.getContext("2d");
+                ctx.clearRect(0, 0, dim, dim);
+                ctx.drawImage(img, 0, 0, dim, dim);
+
+                const id = ctx.getImageData(0, 0, dim, dim).data;
+                const bxC = Math.max(2, dim >> 2);
+                const byC = Math.max(2, dim >> 2);
+                const lo = new Uint8Array(bxC * byC * 8);
+                const v = new DataView(lo.buffer);
+
+                for (let by = 0; by < byC; by++) {
+                  for (let bx = 0; bx < bxC; bx++) {
+                    let minR = 255, minG = 255, minB = 255, minA = 255;
+                    let maxR = 0, maxG = 0, maxB = 0, maxA = 0;
+                    let minL = 99999, maxL = -1;
+
+                    for (let py = 0; py < 4; py++) {
+                      for (let px = 0; px < 4; px++) {
+                        const x = Math.min(dim - 1, bx * 4 + px);
+                        const y = Math.min(dim - 1, by * 4 + py);
+                        const i = (y * dim + x) * 4;
+                        const r = id[i], g = id[i + 1], b = id[i + 2], a = id[i + 3];
+                        const l = r * 2 + g * 3 + b + a * 2;
+                        if (l < minL) { minL = l; minR = r; minG = g; minB = b; minA = a; }
+                        if (l > maxL) { maxL = l; maxR = r; maxG = g; maxB = b; maxA = a; }
+                      }
+                    }
+
+                    const cw = (encodeColor15(minR, minG, minB, minA) & 0xFFFF) | ((encodeColor15(maxR, maxG, maxB, maxA) & 0xFFFF) << 16);
+                    let mw = 0;
+                    const den = Math.max(1, maxL - minL);
+
+                    for (let py = 0; py < 4; py++) {
+                      for (let px = 0; px < 4; px++) {
+                        const x = Math.min(dim - 1, bx * 4 + px);
+                        const y = Math.min(dim - 1, by * 4 + py);
+                        const i = (y * dim + x) * 4;
+                        const rat = ((id[i] * 2 + id[i + 1] * 3 + id[i + 2] + id[i + 3] * 2) - minL) / den;
+                        mw |= ((rat > 0.8 ? 3 : rat > 0.5 ? 2 : rat > 0.2 ? 1 : 0) << ((py * 4 + px) * 2));
+                      }
+                    }
+
+                    const bp = mortonIndex(bx, by) * 8;
+                    if (bp + 8 <= lo.length) {
+                      v.setUint32(bp, mw >>> 0, true);
+                      v.setUint32(bp + 4, cw >>> 0, true);
+                    }
+                  }
+                }
+                return lo;
+              }
+
+              function encodeColor15(r, g, b, a) {
+                if (a >= 240) return 0x8000 | (((r * 31 / 255) & 0x1F) << 10) | (((g * 31 / 255) & 0x1F) << 5) | ((b * 31 / 255) & 0x1F);
+                return (((a * 7 / 255) & 0x07) << 12) | (((r * 15 / 255) & 0x0F) << 8) | (((g * 15 / 255) & 0x0F) << 4) | ((b * 15 / 255) & 0x0F);
+              }
+
+              function exportModifiedPak() {
+                if (!pakBuffer || !pakEntries.length) return;
+                statusLog.textContent = "Compilation de models.pak...";
+                const ov = new DataView(pakBuffer), ob = new Uint8Array(pakBuffer), fc = pakEntries.length, hs = 16, es = 16, nts = ov.getUint32(12, true), tns = hs + (fc * es) + nts;
+                let tdb = 0;
+                const ao = [];
+                for (let i = 0; i < fc; i++) {
+                  const e = pakEntries[i], dl = e.modifiedData ? e.modifiedData.length : e.size;
+                  ao.push(tns + tdb);
+                  tdb += (dl + 15) & ~15;
+                }
+                const fs = tns + tdb, out = new ArrayBuffer(fs), outV = new DataView(out), outB = new Uint8Array(out);
+                outB.set(ob.subarray(0, hs), 0);
+                const ns = hs + (fc * es);
+                outB.set(ob.subarray(ns, ns + nts), ns);
+                for (let i = 0; i < fc; i++) {
+                  const e = pakEntries[i], p = hs + i * es, no = ao[i], ch = e.modifiedData ? e.modifiedData : ob.subarray(e.offset, e.offset + e.size);
+                  outV.setUint32(p, no, true);
+                  outV.setUint32(p + 4, ch.length, true);
+                  outV.setUint32(p + 8, e.flags, true);
+                  outV.setUint32(p + 12, e.nameRelOffset, true);
+                  outB.set(ch, no);
+                }
+                triggerBlobDownload(outB, "models.pak");
+                statusLog.textContent = "models.pak compilé (" + (fs / (1024 * 1024)).toFixed(1) + " Mo) !";
+              }
+
+              function triggerBlobDownload(u8, fn) {
+                const b = new Blob([u8], { type: "application/octet-stream" }), u = URL.createObjectURL(b), a = document.createElement("a");
+                a.href = u;
+                a.download = fn;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(u), 5000);
+              }
+            </script>
+          </body>
+          </html>
           FIN_FICHIER
 
-      - name: Icone
-        run: |
-          echo 'iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4BAMAAADLSivhAAAAMFBMVEX///////7/7uL/vY7/fyT/bAH/agT/agD9agH/aQD/ZgD/ZADWXAVnNhQcHB4WGh9hc3CSAAAESElEQVR42u2Xz2scZRjHP+9MpAqSeWeS0kNsOjupVdpadpuCoDSQmoMHjdoinlqonjxGD6lICyqCFWlFFH9BC/oHRHJUlOKhUGnXxUNByU7eloYSY2beyUWwZl4PMxtTupud8eRh3ss8O/N+5n3meb7v87wrZvnvw6KCK7iCK7iCK7iCu4+BMpMD10SqO7zbz65Rs3PnkIT0h84ve/LLiIePLvyLi43mbl/RmTH0ej7f+hawT+aT7b3n41hI7/H96t6VxWorM7zTM5m171MNA29lc60nzjSBKIzDA1sELLr6dWY4GjD53Z2n869pr20Z7fQ3H8BaBDAfZfOu/dwvVSIIJLDoA4g5gDRbaOe17LnsnSrriKq1FWZ+EBBx9hW+Ana2gLEatbjZM88vKu9dMOoAMKJBalYkYJ8Dhp6e0N4DZ3oqLAqbHiAARjUEEEuAGHh0fzO8evltp4g8jcaSYOaBvQrsEwpYv/xsbzgwIHYB1nkQM2Bu5llzRwFYV71gL7iyCGIasCIQQmJ055naemOYVzEKagpINfhLUrPsK+sisL0PnIYAQ3sUsE/DjpsSFn2FLLyf3ec74pTGAzSowvDCF3Ww5sAaXT8JaS512V+eNaD5Y6ZsMY0Ek4CfObAlbE1NPXUQ0l8yWbgDU7YPK36xMnRMieeOa1Z8NaLBOZvJTqrJCxD1g6OQv6UmkowqaLcBiCUSWKm3ClVPnYm5k/15EtkROZbfV9v2hU3Zv8mahPRjAOvw/BbaHtUgO5s5GzFLPphfDwXW2OEP1np9sxe0P9fg6RENngSINL/XW8cuQftso/7TZ80ne2ubENiuHtMw/I4G65MWixLXV5ir0fdmsY+2sQZxNGxvAgMumPnB64Eie3G/aAcnrDkQDkBaA3OD9ZfrxbQ99kjLCvOSQPpCJtDrr+QpGnK6uW0Fmb7dHc8osxYgpi8BJAHc8dX6/VPNUOO5e4637u1VHVkMTy4oiEHkolgF4wG7R84BLz3Y6tLoOtJJFUDQMTaZVsPd1ELvhqsDTQWXO8SFm4pVeFfh6g+npyTmTX/DvnOxBGx7PmnHDiTLZdy+5cTIetZglpxYlAqYkKAnMq9ndMloN9jYz3atZKrSSQ1mKPfalFxZMpgwrID0tSQuB29z0BrhA7d95xtZClZSLBuSaaDmRK1yKzdAn5dCQno0WS4XsHRSG8uADbd9Z75ktF2cDx/SZljR2MLr7rAtMWk7wSU9kiyngAkLy/OWQc8Coh5J8+es0OK+2e90wZWFxB4f30UyAYyPH8TYBwuv3NCYuHNui9n0N6U/nE5muo7NDoULxIjCsCUZDAHPuFaUAq5ICwdsycGcAt53qL8HbPsq+euNoCAsZPJHAGnsJBMaWAIRFM1zQ8hVwLrkunKjNBR124Ss5WfJNQA/ZKV7venSn1NFkF+zkhuWKL354WTjSlA1ugqu4Aqu4P8L/A9dBoaLe7fTDwAAAABJRU5ErkJggg==' | base64 --decode > Resources/Icon@2x.png
-          echo 'iVBORw0KGgoAAAANSUhEUgAAALQAAAC0BAMAAADP4xsBAAAAMFBMVEX///////7/8uj/uoj/gCb/bAH/agL/agD8agD/aAD/ZwD/ZACkSwwpIRwcHB4WGh9qkJMgAAAGbElEQVR42u2aXYhcVx3Af+fOgviQnXNnkxZtm737gRUlZSexKGpDMy74ZKpg8CmBtBJfFNQWq1j7oiJiqqJPIm1h9aW+KMEXpbsNfZFAso4IKSazM3fbxNBkd+ZMniLsnOPDOfdjN3Zn5s4VRM59WM79OL/7P//vc2fF8/y3jgCP9miP9miP9miP9miP9miP9miP9miP9uj/QfTU3ldF6bC959b8e1yuScBsxMPQrVZ652m9tuulrwMg5naLcvRPHQWED55Z2x9d2c5efi380k5OlGBDAYizF/PkJ17qtAHE/LvfWt1fapNbb9D7+IHs7APdGCC4MJ17/IkX2srO2+ioZ+KRzaiv/PnJ7GzWTjSbuScWzq+r7OnfjuMhG9/Pxo5h+jn1XVrPL3gs5zPXUrErr7rB7cyHPrKqivt1dyUZia4bdFJ05ZV4HL9OHUzHAPrtw+7aQ4mAJpX04cTkNdnrjYgOPqOMkk0AnVybTtErj7nRASt0UA+htx2PhOaLMbV7pwG2IjelmqD13WTqKy5oftRVYfir2vpIaN2mfTiKgZ50C3kVIOwBd9zbHurYQP/h6wCfff/5kc34T7nruW6aRrruxiM2hB61Ad66+pwplvms8STZQoLfW6G/6p4YXD1SDP1BBQRhBBjrkMLq48E0pQzkqGgrZ6hyYS7OScBYO4oeQPDY+CETfFIBHIpzqw9FzrGto4uT44UMU8tce1EBwi3Srj5s1wDejeLU40M1Htp8G3ptgOB0M7f6B9pn14BOFANSFUHrK8nomMpZUVSti5g/yDSGDsYF09PCMTdzVgFils0IMO+MNH9fdDBzMu8u4qSNo3zKLppUdeuXNoMGP3N6tWa9ExVpFvak60uz01mY1xS6lg/1iVqc7b9Z8RMf12dzoV5E6soJ6Jl1gGvfuwh81DkICKnArBwurJDngX+90AS6F6YTRxNPAX2pXO0RrlLG46F3LkLlma8BZvNIEubiskrC0wBKKsDIAmYchFI5R7NhblbTinZ7qWnlp1ME7eaaNMx11lh1JNy08heKRqvMrciF+a4kcyG5bf5YBG3Sv4f3imY2cS5urqfhEywVqDL3ZTfTB/0N27slhOBTKyOjZxXAVJz1ZNlxO4J+BDB4ecm1wy/eHbXKLP5UAdRyPVl2dCJ4yzrH5d80IoLFT58frQ+ZWubOy9YhZFKqFpybmXWXCfVR219d+smHPt96rbs+cpUxrlOfTnqyD3/d3rz3Oded6cZaDLC91rnU0/G4VQZx5qIN80DbvQxHpHLd2Vvzlqc3Cm3uFmLXk4kz7srdNGXvfDOaIKkGi7FL1kltd1HYlcBf5oujxbHTSd8xlyjThGnK3vlyvSg6OPZcMwnzBxL04Auk3dnfn82xF6b3R+e6zdrC0a+sp1uvLMPNZV22vvrs0aRL/tgnTu7rIebgcnby6FOrAJvLAJlIby9n24XB1R+8pHpAWDu3tcf/xJ7/WVhMjW561rOpnABopRODBsBWM9lJV38NU0/fHzKihH+HmP8PHwWGNgujHW3/FcejPdqjPXr0pGrr7P5XiqFvngP4Xa5d3TwHmO9Gk0s9p0Aev5BdeHxO5YtlcV3XFZDfO+uGKseMugHATHblnWpJHhLY7dBi1go8HpWE3jT3LUOVhJ6yMvaXcvow5aDr1oWD4zl9jLT/H4rWJxRCycyOuqFESR4iQL8BRjo73qoy/fNS0JUqyMsKDiYKirhejhlvRGDog1hK9bFdDloArUcU9K0db80y/WY56CWFGPBGst2nLrneLAWtG4AKjMTMpPooJxorEvSb/BVYjMfSx1D0jSpUm+zEICKgLsWI+hiuaxt3kQAlbf4YUR9D0XUQLRgoG+q3Zjnwi3Jqo24oUHW74ZoBpGrV4ZB9a2/SAmYOnQIB5mAcAYdO2e86/VO76uXY6Eo1qd+p2oU7FWF1Il3fyJtMLJXZ4uza3t89XmKLo4VK9OF+13Dq6IGQeiIPOQG4n4vnMDO5E/QVOQm6IoHXmgDvW1EsxtF3SE6qP2Z+AvSNKlSDeYCbCsSSsrSbsOvX/CJmlGBsyni4D31dnofUFWy5jzcKxJOleYhuhPCPKOt80+5MhAwmQgf6CuKeG68eUOwkdzYUQ1uR/T+1tHPW0nHOcu3hVhziIXnvCubf44bfgXm0R3u0R3u0R3u0R3u0R3v0/xP639BiL/bC2eBLAAAAAElFTkSuQmCC' | base64 --decode > Resources/Icon@3x.png
       - run: brew install ldid make
-      - run: git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+      - run: git clone --recursive https://github.com "$HOME/theos"
       - run: gmake package FINALPACKAGE=1 PACKAGE_FORMAT=ipa THEOS="$HOME/theos"
       - uses: actions/upload-artifact@v4
         with:
-          name: BacA4-ipa
-          path: packages/*.ipa
+          name: FTGStudio-ipa
