@@ -573,8 +573,10 @@ jobs:
           </html>
           FIN_FICHIER
 
-      - run: brew install ldid make
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install ldid make
       - run: gh repo clone theos/theos "$HOME/theos" -- --recursive
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: gmake package FINALPACKAGE=1 PACKAGE_FORMAT=ipa THEOS="$HOME/theos"
       - uses: actions/upload-artifact@v4
         with:
