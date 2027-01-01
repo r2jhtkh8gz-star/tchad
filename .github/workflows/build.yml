@@ -72,13 +72,8 @@ jobs:
               NSDictionary *body = msg.body;
               NSString *cmd = body[@"cmd"];
               if ([cmd isEqualToString:@"pickFile"]) {
-                  UIDocumentPickerViewController *picker;
-                  if (@available(iOS 14.0, *)) {
-                      picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
-                  } else {
-                      picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.item"] inMode:UIDocumentPickerModeImport];
-                  }
-                  picker.delegate = self;
+                                  UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
+              picker.delegate = self;
                   [self presentViewController:picker animated:YES completion:nil];
               } else if ([cmd isEqualToString:@"readSlice"]) {
                   NSUInteger offset = [body[@"offset"] unsignedIntegerValue];
