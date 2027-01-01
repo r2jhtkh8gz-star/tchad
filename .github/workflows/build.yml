@@ -348,28 +348,54 @@ jobs:
               singleFtcMode = false;
               parseXpkArchive(bytes.buffer, fileName, totalSize);
             };
-            function parseXpkArchive(buffer, fileName, totalFileSize) {
+                        function parseXpkArchive(buffer, fileName, totalFileSize) {
               const view = new DataView(buffer), bytes = new Uint8Array(buffer);
               if (bytes[0] !== 0x00 || bytes[1] !== 0x4B || bytes[2] !== 0x50 || bytes[3] !== 0x58) {
                 statusLog.textContent = "Erreur : archive XPK invalide."; return;
               }
-              const version = view.getUint32(4, true), fileCount = view.getUint32(8, true);
-              pakEntries = [];
-              const headerSize = 16, entrySize = 16, namesStart = headerSize + (fileCount * entrySize), decoder = new TextDecoder("utf-8");
-              for (let i = 0; i < fileCount; i++) {
-                const pos = headerSize + i * entrySize;
-                if (pos + entrySize > buffer.byteLength) break;
-                const dataOffset = view.getUint32(pos, true), dataSize = view.getUint32(pos + 4, true), flagVal = view.getUint32(pos + 8, true), nameRelOffset = view.getUint32(pos + 12, true);
-                let fullName = "fichier_" + i + ".bin";
-                const absNamePos = namesStart + nameRelOffset;
-                if (absNamePos < buffer.byteLength) {
-                  let end = absNamePos;
-                  while (end < buffer.byteLength && bytes[end] !== 0) end++;
-                  const d = decoder.decode(bytes.subarray(absNamePos, end)).trim();
-                  if (d.length > 0) fullName = d;
+              const version = view.getUint32(4, true);
+              const fileCount = view.getUint32(8, true);
+              const treeSize = view.getUint32(12, true);
+              const treeStart = 0x38;
+              const entriesStart = treeStart + treeSize;
+              const decoder = new TextDecoder("utf-8");
+
+              const namesMap = [];
+              let p = treeStart;
+              while (p < entriesStart) {
+                while (p < entriesStart && bytes[p] === 0) p++;
+                if (p >= entriesStart) break;
+                let end = p;
+                while (end < entriesStart && bytes[end] >= 32 && bytes[end] <= 126) end++;
+                if (end - p >= 2) {
+                  namesMap.push(decoder.decode(bytes.subarray(p, end)));
                 }
-                pakEntries.push({ index: i, name: fullName, offset: dataOffset, size: dataSize, flags: flagVal, nameRelOffset: nameRelOffset, modifiedData: null });
+                p = end + 1;
               }
+
+              pakEntries = [];
+              const fileNames = namesMap.filter(n => n.includes("."));
+              for (let i = 0; i < fileCount; i++) {
+                const pos = entriesStart + i * 16;
+                if (pos + 16 > buffer.byteLength) break;
+                const dataOffset = view.getUint32(pos, true);
+                const dataSize = view.getUint32(pos + 4, true);
+                const compSize = view.getUint32(pos + 8, true);
+                const flagVal = view.getUint32(pos + 12, true);
+                const realSize = (compSize > 0 && compSize < dataSize) ? compSize : dataSize;
+                const label = fileNames[i] || ("fichier_" + i + ".ftc");
+
+                pakEntries.push({
+                  index: i,
+                  name: label,
+                  offset: dataOffset,
+                  size: realSize,
+                  flags: flagVal,
+                  nameRelOffset: 0,
+                  modifiedData: null
+                });
+              }
+
               document.getElementById("pakStats").style.display = "grid";
               document.getElementById("statFiles").textContent = pakEntries.length;
               document.getElementById("statMod").textContent = "0";
@@ -379,6 +405,8 @@ jobs:
               statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length + " fichiers)";
               renderFileList("");
             }
+
+          
             searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
             function renderFileList(query) {
               fileList.innerHTML = "";
