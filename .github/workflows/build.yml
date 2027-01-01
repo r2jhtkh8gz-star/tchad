@@ -48,7 +48,6 @@ jobs:
 
           @interface MainViewController () <WKScriptMessageHandler, UIDocumentPickerDelegate>
           @property (nonatomic, strong) WKWebView *webView;
-          @property (nonatomic, strong) NSURL *currentFileURL;
           @property (nonatomic, strong) NSData *mappedData;
           @end
 
@@ -68,111 +67,94 @@ jobs:
           }
           - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 
+          - (void)sendError:(NSString *)msg {
+              NSString *safe = [[msg stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]
+                                     stringByReplacingOccurrencesOfString:@"'" withString:@"\\'"];
+              NSString *js = [NSString stringWithFormat:@"window.onNativeError('%@')", safe];
+              [self.webView evaluateJavaScript:js completionHandler:nil];
+          }
+
+          - (void)shareFile:(NSString *)path {
+              UIActivityViewController *av = [[UIActivityViewController alloc]
+                  initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
+              if (av.popoverPresentationController) {
+                  av.popoverPresentationController.sourceView = self.view;
+                  av.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width/2, self.view.bounds.size.height/2, 1, 1);
+              }
+              [self presentViewController:av animated:YES completion:nil];
+          }
+
           - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)msg {
               NSDictionary *body = msg.body;
               NSString *cmd = body[@"cmd"];
               if ([cmd isEqualToString:@"pickFile"]) {
-                                  UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
-              picker.delegate = self;
+                  UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+                      initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
+                  picker.delegate = self;
                   [self presentViewController:picker animated:YES completion:nil];
               } else if ([cmd isEqualToString:@"readSlice"]) {
                   NSUInteger offset = [body[@"offset"] unsignedIntegerValue];
                   NSUInteger length = [body[@"length"] unsignedIntegerValue];
                   NSInteger reqId = [body[@"reqId"] integerValue];
-                  if (self.mappedData && offset + length <= self.mappedData.length) {
-                      NSData *sub = [self.mappedData subdataWithRange:NSMakeRange(offset, length)];
-                                const uint8_t *b = (const uint8_t *)sub.bytes;
-                      if (sub.length > 6 && b[0] == 0x78 && (b[1] == 0x9C || b[1] == 0xDA || b[1] == 0x01)) {
-                          NSData *raw = [sub subdataWithRange:NSMakeRange(2, sub.length - 2)];
-                          NSData *dec = [raw decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
-                          if (dec && dec.length > 0) sub = dec;
-                      }
-
-                      NSString *b64 = [sub base64EncodedStringWithOptions:0];
-                      NSString *js = [NSString stringWithFormat:@"window.onNativeSlice(%ld, '%@')", (long)reqId, b64];
-                      [self.webView evaluateJavaScript:js completionHandler:nil];
+                  if (!self.mappedData || offset > self.mappedData.length || length > self.mappedData.length - offset) {
+                      [self sendError:@"Lecture hors du fichier"];
+                      return;
                   }
+                  NSData *sub = [self.mappedData subdataWithRange:NSMakeRange(offset, length)];
+                  NSString *b64 = [sub base64EncodedStringWithOptions:0];
+                  NSString *js = [NSString stringWithFormat:@"window.onNativeSlice(%ld, '%@')", (long)reqId, b64];
+                  [self.webView evaluateJavaScript:js completionHandler:nil];
               } else if ([cmd isEqualToString:@"saveFile"]) {
-                  NSString *name = body[@"name"];
-                  NSString *b64 = body[@"b64"];
-                  NSData *outData = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
+                  NSString *name = [body[@"name"] lastPathComponent];
+                  NSData *outData = [[NSData alloc] initWithBase64EncodedString:body[@"b64"] options:0];
+                  if (!name.length || !outData) { [self sendError:@"Donnees invalides"]; return; }
                   NSString *outPath = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
                   [outData writeToFile:outPath atomically:YES];
-                  UIActivityViewController *av = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:outPath]] applicationActivities:nil];
-                  [self presentViewController:av animated:YES completion:nil];
+                  [self shareFile:outPath];
               } else if ([cmd isEqualToString:@"exportPak"]) {
-                  NSArray *mods = body[@"mods"];
-                  [self compileAndSharePakWithMods:mods];
+                  [self patchAndSharePakWithMods:body[@"mods"]];
               }
           }
 
-                              - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+          - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
               NSURL *url = urls.firstObject;
               if (!url) return;
-              self.currentFileURL = url;
               NSError *err = nil;
               self.mappedData = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&err];
-              if (!self.mappedData) {
-                  NSString *jsErr = [NSString stringWithFormat:@"window.onNativeError('%@')", err.localizedDescription];
-                  [self.webView evaluateJavaScript:jsErr completionHandler:nil];
-                  return;
-              }
-              NSString *fname = [url.lastPathComponent stringByReplacingOccurrencesOfString:@"'" withString:@""];
-              NSUInteger headLen = MIN(self.mappedData.length, (NSUInteger)524288);
+              if (!self.mappedData) { [self sendError:err.localizedDescription ?: @"Lecture impossible"]; return; }
+              NSString *fname = [[url.lastPathComponent stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]
+                                      stringByReplacingOccurrencesOfString:@"'" withString:@"\\'"];
+              NSUInteger headLen = MIN(self.mappedData.length, (NSUInteger)4194304);
               NSData *headData = [self.mappedData subdataWithRange:NSMakeRange(0, headLen)];
               NSString *b64 = [headData base64EncodedStringWithOptions:0];
-              NSString *js = [NSString stringWithFormat:@"window.onNativeFileOpened('%@', %lu, '%@')", fname, (unsigned long)self.mappedData.length, b64];
+              NSString *js = [NSString stringWithFormat:@"window.onNativeFileOpened('%@', %lu, '%@')",
+                              fname, (unsigned long)self.mappedData.length, b64];
               [self.webView evaluateJavaScript:js completionHandler:nil];
           }
 
-        
-        
-          
-
-          - (void)compileAndSharePakWithMods:(NSArray *)mods {
-              if (!self.mappedData) return;
-              NSMutableDictionary *modDict = [NSMutableDictionary dictionary];
+          // Patch en place : on copie l'original, on ecrase seulement les octets modifies.
+          // Aucun offset ne bouge, aucun autre fichier ne peut etre casse.
+          - (void)patchAndSharePakWithMods:(NSArray *)mods {
+              if (!self.mappedData) { [self sendError:@"Aucun pak charge"]; return; }
+              if (!mods.count) { [self sendError:@"Aucune modification a exporter"]; return; }
+              NSMutableData *outPak = [self.mappedData mutableCopy];
               for (NSDictionary *m in mods) {
                   NSData *d = [[NSData alloc] initWithBase64EncodedString:m[@"b64"] options:0];
-                  modDict[m[@"index"]] = d;
-              }
-              const uint8_t *orig = (const uint8_t *)self.mappedData.bytes;
-              uint32_t fileCount = *(const uint32_t *)(orig + 8);
-              uint32_t nameTableSize = *(const uint32_t *)(orig + 12);
-              uint32_t headerAndNames = 16 + (fileCount * 16) + nameTableSize;
-
-              NSMutableData *outPak = [NSMutableData dataWithCapacity:self.mappedData.length + 1024];
-              [outPak appendBytes:orig length:headerAndNames];
-              uint8_t *outBytes = (uint8_t *)outPak.mutableBytes;
-
-              uint32_t curOffset = headerAndNames;
-              for (uint32_t i = 0; i < fileCount; i++) {
-                  uint32_t pos = 16 + i * 16;
-                  uint32_t oldOff = *(const uint32_t *)(orig + pos);
-                  uint32_t oldSize = *(const uint32_t *)(orig + pos + 4);
-                  NSData *rep = modDict[@(i)];
-                  const void *srcPtr = rep ? rep.bytes : (orig + oldOff);
-                  uint32_t newSize = rep ? (uint32_t)rep.length : oldSize;
-
-                  *(uint32_t *)(outBytes + pos) = curOffset;
-                  *(uint32_t *)(outBytes + pos + 4) = newSize;
-
-                  [outPak appendBytes:srcPtr length:newSize];
-                  uint32_t pad = ((newSize + 15) & ~15) - newSize;
-                  if (pad > 0) {
-                      uint8_t zeros[16] = {0};
-                      [outPak appendBytes:zeros length:pad];
+                  NSUInteger off = [m[@"offset"] unsignedIntegerValue];
+                  NSUInteger size = [m[@"size"] unsignedIntegerValue];
+                  if (!d || d.length != size || off > outPak.length || size > outPak.length - off) {
+                      [self sendError:@"Mod refuse : taille differente ou offset hors fichier"];
+                      return;
                   }
-                  curOffset += newSize + pad;
-                  outBytes = (uint8_t *)outPak.mutableBytes;
+                  [outPak replaceBytesInRange:NSMakeRange(off, size) withBytes:d.bytes length:size];
               }
               NSString *outPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"models.pak"];
-              [outPak writeToFile:outPath atomically:YES];
-              UIActivityViewController *av = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:outPath]] applicationActivities:nil];
-              [self presentViewController:av animated:YES completion:nil];
+              if (![outPak writeToFile:outPath atomically:YES]) { [self sendError:@"Ecriture impossible"]; return; }
+              [self shareFile:outPath];
           }
           @end
           FIN_FICHIER
+
           cat > Makefile <<'FIN_FICHIER'
           TARGET := iphone:clang:latest:15.0
           ARCHS = arm64
@@ -224,7 +206,7 @@ jobs:
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
             <title>FTG Pak & FTC Studio</title>
             <style>
-              :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --accent:#00d26a; --text:#e6edf3; --muted:#8b949e; }
+              :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --accent:#00d26a; --warn:#f0b429; --text:#e6edf3; --muted:#8b949e; }
               * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,sans-serif; }
               body { background:var(--bg); color:var(--text); padding:calc(14px + env(safe-area-inset-top)) 14px 80px; }
               header { display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:14px; }
@@ -249,6 +231,7 @@ jobs:
               #previewBox { display:none; text-align:center; }
               canvas { background:#1c2128; border:1px solid var(--border); border-radius:8px; width:160px; height:160px; image-rendering:pixelated; margin:10px auto; display:block; }
               #statusLog { font-size:12px; color:var(--muted); margin-top:8px; text-align:center; word-break:break-word; }
+              #hexLog { display:none; font-family:ui-monospace,Menlo,monospace; font-size:11px; line-height:1.5; color:var(--warn); background:#0d1117; border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:10px; text-align:left; white-space:pre-wrap; word-break:break-all; }
             </style>
           </head>
           <body>
@@ -256,6 +239,7 @@ jobs:
             <div class="card">
               <button class="btn btn-primary" onclick="window.webkit.messageHandlers.nativeBridge.postMessage({cmd:'pickFile'})">📂 Ouvrir models.pak ou .ftc</button>
               <div id="statusLog">Prêt. Appuie sur le bouton vert pour choisir ton fichier.</div>
+              <div id="hexLog"></div>
               <div class="stats" id="pakStats" style="display:none;">
                 <div class="stat-box"><div class="stat-val" id="statFiles">0</div><div class="stat-lbl">Fichiers</div></div>
                 <div class="stat-box"><div class="stat-val" id="statMod">0</div><div class="stat-lbl">Modifiés</div></div>
@@ -279,19 +263,33 @@ jobs:
               <div class="row"><button class="btn btn-secondary" onclick="downloadCurrentRaw()">📦 Extraire brut</button></div>
             </div>
           <script>
-            let pakEntries = [], selectedIndex = -1, singleFtcMode = false, singleFtcData = null, singleFtcName = "";
+            let pakEntries = [], selectedIndex = -1, singleFtcMode = false, singleFtcData = null, singleFtcName = "", pakTotalSize = 0;
             let sliceCallbacks = {}, nextReqId = 1;
-            const statusLog = document.getElementById("statusLog"), fileList = document.getElementById("fileList"), searchInput = document.getElementById("searchInput");
+            const statusLog = document.getElementById("statusLog"), hexLog = document.getElementById("hexLog"),
+                  fileList = document.getElementById("fileList"), searchInput = document.getElementById("searchInput");
 
             function b64ToBytes(b64) {
-              const bin = atob(b64), len = bin.length, u8 = new Uint8Array(len);
-              for (let i = 0; i < len; i++) u8[i] = bin.charCodeAt(i);
+              const bin = atob(b64), u8 = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
               return u8;
             }
             function bytesToB64(u8) {
               let bin = "";
-              for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+              for (let i = 0; i < u8.length; i += 32768)
+                bin += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
               return btoa(bin);
+            }
+            function hexDump(data, n) {
+              let s = "";
+              for (let i = 0; i < Math.min(n, data.length); i++) {
+                s += data[i].toString(16).padStart(2, "0") + " ";
+                if (i % 16 === 15) s += "\n";
+              }
+              return s.trim();
+            }
+            function showDiag(title, data) {
+              hexLog.style.display = "block";
+              hexLog.textContent = title + " | " + data.length + " octets\n" + hexDump(data, 64);
             }
             window.onNativeError = (msg) => { statusLog.textContent = "Erreur iOS : " + msg; };
             window.onNativeSlice = (reqId, b64) => {
@@ -304,69 +302,35 @@ jobs:
                 window.webkit.messageHandlers.nativeBridge.postMessage({ cmd: "readSlice", offset: offset, length: length, reqId: id });
               });
             }
-                      window.onNativeXpkIndex = (fileName, totalSize, fileCount, indexB64) => {
-              singleFtcMode = false;
-              const bytes = b64ToBytes(indexB64);
-              const view = new DataView(bytes.buffer);
-              const decoder = new TextDecoder("utf-8");
-              pakEntries = [];
-
-              const entrySize = 20;
-              const namesStart = fileCount * entrySize;
-
-              for (let i = 0; i < fileCount; i++) {
-                const pos = i * entrySize;
-                if (pos + entrySize > bytes.length) break;
-                const dataOffset = view.getUint32(pos, true);
-                const dataSize = view.getUint32(pos + 4, true);
-                const flagVal = view.getUint32(pos + 8, true);
-                const nameRelOffset = view.getUint32(pos + 16, true);
-
-                let fullName = "fichier_" + i + ".bin";
-                const absNamePos = namesStart + nameRelOffset;
-                if (absNamePos < bytes.length) {
-                  let end = absNamePos;
-                  while (end < bytes.length && bytes[end] !== 0) end++;
-                  const d = decoder.decode(bytes.subarray(absNamePos, end)).trim();
-                  if (d.length > 0) fullName = d;
-                }
-                pakEntries.push({ index: i, name: fullName, offset: dataOffset, size: dataSize, flags: flagVal, nameRelOffset: nameRelOffset, modifiedData: null });
-              }
-
-              document.getElementById("pakStats").style.display = "grid";
-              document.getElementById("statFiles").textContent = pakEntries.length;
-              document.getElementById("statMod").textContent = "0";
-              document.getElementById("statSize").textContent = (totalSize / (1024 * 1024)).toFixed(1) + " Mo";
-              searchInput.style.display = "block";
-              document.getElementById("exportRow").style.display = "flex";
-              statusLog.textContent = fileName + " décompressé (XPK v29 • " + pakEntries.length + " fichiers)";
-              renderFileList("");
-            };
-
             window.onNativeFileOpened = (fileName, totalSize, headB64) => {
               const bytes = b64ToBytes(headB64);
-              if (fileName.toLowerCase().endsWith(".ftc") || totalSize < 500000) {
+              pakTotalSize = totalSize;
+              showDiag(fileName, bytes);
+              const isXpk = bytes.length > 16 && bytes[1] === 0x4B && bytes[2] === 0x50 && bytes[3] === 0x58;
+              if (!isXpk) {
                 singleFtcMode = true; singleFtcData = bytes; singleFtcName = fileName;
-                document.getElementById("pakStats").style.display = "none"; searchInput.style.display = "none"; document.getElementById("exportRow").style.display = "none"; fileList.innerHTML = "";
+                document.getElementById("pakStats").style.display = "none"; searchInput.style.display = "none";
+                document.getElementById("exportRow").style.display = "none"; fileList.innerHTML = "";
                 statusLog.textContent = "Fichier .ftc chargé (" + bytes.length + " octets).";
                 openFtcPreview(fileName, bytes);
                 return;
               }
               singleFtcMode = false;
-              parseXpkArchive(bytes.buffer, fileName, totalSize);
+              parseXpkArchive(bytes, fileName, totalSize);
             };
-                        function parseXpkArchive(buffer, fileName, totalFileSize) {
-              const view = new DataView(buffer), bytes = new Uint8Array(buffer);
-              if (bytes[0] !== 0x00 || bytes[1] !== 0x4B || bytes[2] !== 0x50 || bytes[3] !== 0x58) {
-                statusLog.textContent = "Erreur : archive XPK invalide."; return;
-              }
+            function parseXpkArchive(bytes, fileName, totalFileSize) {
+              const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
               const version = view.getUint32(4, true);
               const fileCount = view.getUint32(8, true);
               const treeSize = view.getUint32(12, true);
               const treeStart = 0x38;
               const entriesStart = treeStart + treeSize;
+              if (fileCount > 200000 || entriesStart + fileCount * 16 > bytes.length) {
+                statusLog.textContent = "Table XPK hors limites : count=" + fileCount + " treeSize=" + treeSize +
+                  " entriesStart=" + entriesStart + " charge=" + bytes.length + ". Envoie-moi le diagnostic jaune.";
+                return;
+              }
               const decoder = new TextDecoder("utf-8");
-
               const namesMap = [];
               let p = treeStart;
               while (p < entriesStart) {
@@ -374,46 +338,33 @@ jobs:
                 if (p >= entriesStart) break;
                 let end = p;
                 while (end < entriesStart && bytes[end] >= 32 && bytes[end] <= 126) end++;
-                if (end - p >= 2) {
-                  namesMap.push(decoder.decode(bytes.subarray(p, end)));
-                }
+                if (end - p >= 2) namesMap.push(decoder.decode(bytes.subarray(p, end)));
                 p = end + 1;
               }
-
-              pakEntries = [];
               const fileNames = namesMap.filter(n => n.includes("."));
+              pakEntries = [];
+              let badCount = 0;
               for (let i = 0; i < fileCount; i++) {
                 const pos = entriesStart + i * 16;
-                if (pos + 16 > buffer.byteLength) break;
                 const dataOffset = view.getUint32(pos, true);
-                const dataSize = view.getUint32(pos + 4, true);
-                const compSize = view.getUint32(pos + 8, true);
+                const f1 = view.getUint32(pos + 4, true);
+                const f2 = view.getUint32(pos + 8, true);
                 const flagVal = view.getUint32(pos + 12, true);
-                const realSize = (compSize > 0 && compSize < dataSize) ? compSize : dataSize;
-                const label = fileNames[i] || ("fichier_" + i + ".ftc");
-
-                pakEntries.push({
-                  index: i,
-                  name: label,
-                  offset: dataOffset,
-                  size: realSize,
-                  flags: flagVal,
-                  nameRelOffset: 0,
-                  modifiedData: null
-                });
+                const size = (f2 > 0 && f2 < f1) ? f2 : f1;
+                if (dataOffset + size > totalFileSize) badCount++;
+                pakEntries.push({ index: i, name: fileNames[i] || ("fichier_" + i + ".ftc"),
+                  offset: dataOffset, size: size, sizeA: f1, sizeB: f2, flags: flagVal, modifiedData: null });
               }
-
               document.getElementById("pakStats").style.display = "grid";
               document.getElementById("statFiles").textContent = pakEntries.length;
               document.getElementById("statMod").textContent = "0";
               document.getElementById("statSize").textContent = (totalFileSize / (1024 * 1024)).toFixed(1) + " Mo";
               searchInput.style.display = "block";
               document.getElementById("exportRow").style.display = "flex";
-              statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length + " fichiers)";
+              statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length +
+                " fichiers • noms trouves " + fileNames.length + " • entrees hors limites " + badCount + ")";
               renderFileList("");
             }
-
-          
             searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
             function renderFileList(query) {
               fileList.innerHTML = "";
@@ -421,25 +372,38 @@ jobs:
                 const div = document.createElement("div");
                 div.className = "file-item" + (item.modifiedData ? " modified" : "");
                 const currentSize = item.modifiedData ? item.modifiedData.length : item.size;
-                div.innerHTML = '<div><div class="file-name">' + item.name + '</div><div class="file-meta">' + currentSize + ' octets ' + (item.modifiedData ? '• MODIFIÉ' : '') + '</div></div><button class="btn btn-secondary btn-sm" onclick="selectEntry(' + item.index + ')">Ouvrir</button>';
+                const warn = isKnownFtcSize(item.size) ? "" : " ⚠️";
+                div.innerHTML = '<div><div class="file-name">' + item.name + '</div><div class="file-meta">' +
+                  currentSize + ' octets' + warn + ' • off ' + item.offset + (item.modifiedData ? ' • MODIFIÉ' : '') +
+                  '</div></div><button class="btn btn-secondary btn-sm" onclick="selectEntry(' + item.index + ')">Ouvrir</button>';
                 fileList.appendChild(div);
               });
             }
             async function selectEntry(idx) {
               selectedIndex = idx;
               const entry = pakEntries[idx];
+              if (entry.offset + entry.size > pakTotalSize) {
+                statusLog.textContent = "Entree hors du fichier : offset " + entry.offset + " taille " + entry.size;
+                return;
+              }
               const data = entry.modifiedData || await readNativeSlice(entry.offset, entry.size);
+              showDiag(entry.name + " off=" + entry.offset + " A=" + entry.sizeA + " B=" + entry.sizeB + " flags=" + entry.flags, data);
               openFtcPreview(entry.name, data);
             }
-            function getDimensionsFromFtcSize(b) {
-              const s = [{ dim: 512, bytes: 174768 }, { dim: 256, bytes: 43704 }, { dim: 128, bytes: 10944 }, { dim: 64, bytes: 2816 }, { dim: 32, bytes: 768 }, { dim: 16, bytes: 256 }];
-              for (const x of s) if (b === x.bytes || b === (x.dim * x.dim) / 2) return x.dim;
-              if (b >= 131072) return 512; if (b >= 32768) return 256; if (b >= 8192) return 128; if (b >= 2048) return 64; return 32;
-            }
+            const FTC_SIZES = { 256:16, 768:32, 2816:64, 10944:128, 43704:256, 174768:512, 699008:1024 };
+            function isKnownFtcSize(b) { return FTC_SIZES[b] !== undefined; }
             function openFtcPreview(name, data) {
               const pb = document.getElementById("previewBox"), c = document.getElementById("texCanvas"), ctx = c.getContext("2d");
               pb.style.display = "block"; document.getElementById("selectedTitle").textContent = name;
-              const dim = getDimensionsFromFtcSize(data.length); c.width = dim; c.height = dim;
+              const dim = FTC_SIZES[data.length];
+              if (!dim) {
+                document.getElementById("selectedInfo").textContent = data.length +
+                  " octets : taille inconnue, ce n'est pas du PVRTC brut. Regarde le diagnostic jaune en haut.";
+                c.width = 128; c.height = 128; ctx.clearRect(0, 0, 128, 128);
+                pb.scrollIntoView({ behavior: "smooth" });
+                return;
+              }
+              c.width = dim; c.height = dim;
               document.getElementById("selectedInfo").textContent = dim + "×" + dim + " px • " + data.length + " octets (PVRTC 4bpp)";
               ctx.putImageData(decodePvrtc4bpp(data, dim, dim), 0, 0);
               pb.scrollIntoView({ behavior: "smooth" });
@@ -449,74 +413,118 @@ jobs:
               for (let i = 0; i < 16; i++) z |= ((x & (1 << i)) << i) | ((y & (1 << i)) << (i + 1));
               return z;
             }
+            function decodeColor15(raw, op, dst, o) {
+              if (op) { dst[o] = ((raw >>> 10) & 0x1F) * 255 / 31; dst[o+1] = ((raw >>> 5) & 0x1F) * 255 / 31; dst[o+2] = (raw & 0x1F) * 255 / 31; dst[o+3] = 255; }
+              else { dst[o+3] = ((raw >>> 12) & 0x07) * 255 / 7; dst[o] = ((raw >>> 8) & 0x0F) * 255 / 15; dst[o+1] = ((raw >>> 4) & 0x0F) * 255 / 15; dst[o+2] = (raw & 0x0F) * 255 / 15; }
+            }
             function decodePvrtc4bpp(bytes, width, height) {
-              const bxCount = Math.max(2, width >> 2), byCount = Math.max(2, height >> 2), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = new ImageData(width, height), px = out.data;
-              const cA = new Uint8Array(bxCount * byCount * 4), cB = new Uint8Array(bxCount * byCount * 4), mod = new Uint32Array(bxCount * byCount);
+              const bxCount = Math.max(2, width >> 2), byCount = Math.max(2, height >> 2);
+              const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+              const out = new ImageData(width, height), px = out.data;
+              const cA = new Float32Array(bxCount * byCount * 4), cB = new Float32Array(bxCount * byCount * 4);
+              const mod = new Uint32Array(bxCount * byCount), punch = new Uint8Array(bxCount * byCount);
+              const tmp = new Uint8Array(4);
               for (let by = 0; by < byCount; by++) for (let bx = 0; bx < bxCount; bx++) {
                 const bp = mortonIndex(bx, by) * 8; if (bp + 8 > bytes.length) continue;
-                const idx = by * bxCount + bx; mod[idx] = view.getUint32(bp, true); const cb = view.getUint32(bp + 4, true);
-                decodeColor15(cb & 0x7FFF, (cb & 0x8000) !== 0, cA, idx * 4);
-                decodeColor15((cb >>> 16) & 0x7FFF, (cb & 0x80000000) !== 0, cB, idx * 4);
+                const idx = by * bxCount + bx;
+                mod[idx] = view.getUint32(bp, true);
+                punch[idx] = mod[idx] & 1;
+                const cb = view.getUint32(bp + 4, true);
+                decodeColor15(cb & 0x7FFF, (cb & 0x8000) !== 0, tmp, 0); cA.set(tmp, idx * 4);
+                decodeColor15((cb >>> 16) & 0x7FFF, (cb & 0x80000000) !== 0, tmp, 0); cB.set(tmp, idx * 4);
               }
-              const wArr = new Uint8Array(4); wArr[0]=0; wArr[1]=3; wArr[2]=5; wArr[3]=8;
+              function sample(img, x, y, ch) {
+                let fx = (x - 2) / 4, fy = (y - 2) / 4;
+                let x0 = Math.floor(fx), y0 = Math.floor(fy);
+                const tx = fx - x0, ty = fy - y0;
+                const wrap = (v, n) => ((v % n) + n) % n;
+                const x1 = wrap(x0 + 1, bxCount), y1 = wrap(y0 + 1, byCount);
+                x0 = wrap(x0, bxCount); y0 = wrap(y0, byCount);
+                const v00 = img[(y0 * bxCount + x0) * 4 + ch], v10 = img[(y0 * bxCount + x1) * 4 + ch];
+                const v01 = img[(y1 * bxCount + x0) * 4 + ch], v11 = img[(y1 * bxCount + x1) * 4 + ch];
+                return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+              }
+              const wArr = [0, 3, 5, 8];
               for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-                const bIdx = Math.min(byCount - 1, y >> 2) * bxCount + Math.min(bxCount - 1, x >> 2), w = wArr[(mod[bIdx] >>> (((y & 3) * 4 + (x & 3)) * 2)) & 3], cOff = bIdx * 4, pOff = (y * width + x) * 4;
-                px[pOff] = ((8 - w) * cA[cOff] + w * cB[cOff]) >> 3; px[pOff + 1] = ((8 - w) * cA[cOff + 1] + w * cB[cOff + 1]) >> 3; px[pOff + 2] = ((8 - w) * cA[cOff + 2] + w * cB[cOff + 2]) >> 3; px[pOff + 3] = ((8 - w) * cA[cOff + 3] + w * cB[cOff + 3]) >> 3;
+                const bIdx = Math.min(byCount - 1, y >> 2) * bxCount + Math.min(bxCount - 1, x >> 2);
+                const m = (mod[bIdx] >>> (((y & 3) * 4 + (x & 3)) * 2)) & 3;
+                const pOff = (y * width + x) * 4;
+                if (punch[bIdx] && m === 2) { px[pOff+3] = 0; continue; }
+                const w = wArr[m] / 8;
+                for (let ch = 0; ch < 4; ch++)
+                  px[pOff + ch] = sample(cA, x, y, ch) * (1 - w) + sample(cB, x, y, ch) * w;
               }
               return out;
             }
-            function decodeColor15(raw, op, dst, o) {
-              if (op) { dst[o] = ((raw >>> 10) & 0x1F) * 255 / 31; dst[o + 1] = ((raw >>> 5) & 0x1F) * 255 / 31; dst[o + 2] = (raw & 0x1F) * 255 / 31; dst[o + 3] = 255; }
-              else { dst[o + 3] = ((raw >>> 12) & 0x07) * 255 / 7; dst[o] = ((raw >>> 8) & 0x0F) * 255 / 15; dst[o + 1] = ((raw >>> 4) & 0x0F) * 255 / 15; dst[o + 2] = (raw & 0x0F) * 255 / 15; }
-            }
             function downloadCurrentPng() {
-              const c = document.getElementById("texCanvas"), bn = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name;
+              const c = document.getElementById("texCanvas");
+              const bn = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name;
               const b64 = c.toDataURL("image/png").split(",")[1];
               window.webkit.messageHandlers.nativeBridge.postMessage({ cmd: "saveFile", name: bn.replace(/\.[^/.]+$/, "") + ".png", b64: b64 });
             }
             async function downloadCurrentRaw() {
-              const d = singleFtcMode ? singleFtcData : (pakEntries[selectedIndex].modifiedData || await readNativeSlice(pakEntries[selectedIndex].offset, pakEntries[selectedIndex].size));
+              const d = singleFtcMode ? singleFtcData :
+                (pakEntries[selectedIndex].modifiedData || await readNativeSlice(pakEntries[selectedIndex].offset, pakEntries[selectedIndex].size));
               const fn = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name.split("/").pop();
               window.webkit.messageHandlers.nativeBridge.postMessage({ cmd: "saveFile", name: fn, b64: bytesToB64(d) });
             }
             document.getElementById("pngInput").addEventListener("change", (e) => {
               const file = e.target.files[0]; if (!file) return;
+              const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size;
+              const dim = FTC_SIZES[tb];
+              if (!dim) { statusLog.textContent = "Remplacement refuse : taille " + tb + " inconnue, on ne devine pas."; return; }
               const r = new FileReader();
               r.onload = (ev) => {
                 const img = new Image();
                 img.onload = () => {
-                  const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size, dim = getDimensionsFromFtcSize(tb), nf = encodePngToFtc(img, dim, tb);
-                  if (singleFtcMode) { singleFtcData = nf; openFtcPreview(singleFtcName, singleFtcData); statusLog.textContent = "Converti en .ftc (" + nf.length + " octets) !"; }
-                  else { pakEntries[selectedIndex].modifiedData = nf; document.getElementById("statMod").textContent = pakEntries.filter(x => x.modifiedData !== null).length; openFtcPreview(pakEntries[selectedIndex].name, nf); renderFileList(searchInput.value.toLowerCase()); statusLog.textContent = "Remplacé ! Clique sur Compiler."; }
-                }; img.src = ev.target.result;
-              }; r.readAsDataURL(file);
+                  const nf = encodePngToFtc(img, dim, tb);
+                  if (singleFtcMode) { singleFtcData = nf; openFtcPreview(singleFtcName, nf); statusLog.textContent = "Converti en .ftc (" + nf.length + " octets) !"; }
+                  else {
+                    pakEntries[selectedIndex].modifiedData = nf;
+                    document.getElementById("statMod").textContent = pakEntries.filter(x => x.modifiedData !== null).length;
+                    openFtcPreview(pakEntries[selectedIndex].name, nf);
+                    renderFileList(searchInput.value.toLowerCase());
+                    statusLog.textContent = "Remplacé ! Clique sur Compiler.";
+                  }
+                };
+                img.src = ev.target.result;
+              };
+              r.readAsDataURL(file);
             });
             function encodePngToFtc(img, baseDim, exactBytes) {
               const out = new Uint8Array(exactBytes); let wo = 0, cd = baseDim;
-              while (wo < exactBytes) {
-                const d = Math.max(1, cd), lb = encodeSingleMipLevel(img, d), cl = Math.min(lb.length, exactBytes - wo);
+              while (wo < exactBytes && cd >= 1) {
+                const lb = encodeSingleMipLevel(img, Math.max(8, cd));
+                const cl = Math.min(lb.length, exactBytes - wo);
                 out.set(lb.subarray(0, cl), wo); wo += cl;
-                if (cd <= 1 && wo < exactBytes) { while (wo < exactBytes) { const pl = Math.min(lb.length, exactBytes - wo); out.set(lb.subarray(0, pl), wo); wo += pl; } break; }
                 cd = cd >> 1;
               }
               return out;
             }
             function encodeSingleMipLevel(img, dim) {
-              const tc = document.createElement("canvas"); tc.width = dim; tc.height = dim; const ctx = tc.getContext("2d"); ctx.clearRect(0, 0, dim, dim); ctx.drawImage(img, 0, 0, dim, dim);
-              const id = ctx.getImageData(0, 0, dim, dim).data, bxC = Math.max(2, dim >> 2), byC = Math.max(2, dim >> 2), lo = new Uint8Array(bxC * byC * 8), v = new DataView(lo.buffer);
+              const tc = document.createElement("canvas"); tc.width = dim; tc.height = dim;
+              const ctx = tc.getContext("2d"); ctx.clearRect(0, 0, dim, dim); ctx.drawImage(img, 0, 0, dim, dim);
+              const id = ctx.getImageData(0, 0, dim, dim).data;
+              const bxC = Math.max(2, dim >> 2), byC = Math.max(2, dim >> 2);
+              const lo = new Uint8Array(bxC * byC * 8), v = new DataView(lo.buffer);
               for (let by = 0; by < byC; by++) for (let bx = 0; bx < bxC; bx++) {
-                let minR = 255, minG = 255, minB = 255, minA = 255, maxR = 0, maxG = 0, maxB = 0, maxA = 0, minL = 99999, maxL = -1;
+                let minC = [255,255,255,255], maxC = [0,0,0,0], minL = 1e9, maxL = -1;
                 for (let py = 0; py < 4; py++) for (let px = 0; px < 4; px++) {
-                  const x = Math.min(dim - 1, bx * 4 + px), y = Math.min(dim - 1, by * 4 + py), i = (y * dim + x) * 4, r = id[i], g = id[i + 1], b = id[i + 2], a = id[i + 3], l = r * 2 + g * 3 + b + a * 2;
-                  if (l < minL) { minL = l; minR = r; minG = g; minB = b; minA = a; } if (l > maxL) { maxL = l; maxR = r; maxG = g; maxB = b; maxA = a; }
+                  const x = Math.min(dim - 1, bx * 4 + px), y = Math.min(dim - 1, by * 4 + py), i = (y * dim + x) * 4;
+                  const l = id[i] * 2 + id[i+1] * 3 + id[i+2] + id[i+3] * 2;
+                  if (l < minL) { minL = l; minC = [id[i], id[i+1], id[i+2], id[i+3]]; }
+                  if (l > maxL) { maxL = l; maxC = [id[i], id[i+1], id[i+2], id[i+3]]; }
                 }
-                const cw = (encodeColor15(minR, minG, minB, minA) & 0xFFFF) | ((encodeColor15(maxR, maxG, maxB, maxA) & 0xFFFF) << 16);
-                let mw = 0, den = Math.max(1, maxL - minL);
+                const cw = (encodeColor15(minC[0], minC[1], minC[2], minC[3]) & 0xFFFF) |
+                           ((encodeColor15(maxC[0], maxC[1], maxC[2], maxC[3]) & 0xFFFF) << 16);
+                let mw = 0; const den = Math.max(1, maxL - minL);
                 for (let py = 0; py < 4; py++) for (let px = 0; px < 4; px++) {
-                  const x = Math.min(dim - 1, bx * 4 + px), y = Math.min(dim - 1, by * 4 + py), i = (y * dim + x) * 4, rat = ((id[i] * 2 + id[i + 1] * 3 + id[i + 2] + id[i + 3] * 2) - minL) / den;
+                  const x = Math.min(dim - 1, bx * 4 + px), y = Math.min(dim - 1, by * 4 + py), i = (y * dim + x) * 4;
+                  const rat = ((id[i] * 2 + id[i+1] * 3 + id[i+2] + id[i+3] * 2) - minL) / den;
                   mw |= ((rat > 0.8 ? 3 : rat > 0.5 ? 2 : rat > 0.2 ? 1 : 0) << ((py * 4 + px) * 2));
                 }
-                const bp = mortonIndex(bx, by) * 8; if (bp + 8 <= lo.length) { v.setUint32(bp, mw >>> 0, true); v.setUint32(bp + 4, cw >>> 0, true); }
+                const bp = mortonIndex(bx, by) * 8;
+                if (bp + 8 <= lo.length) { v.setUint32(bp, mw >>> 0, true); v.setUint32(bp + 4, cw >>> 0, true); }
               }
               return lo;
             }
@@ -525,8 +533,10 @@ jobs:
               return (((a * 7 / 255) & 0x07) << 12) | (((r * 15 / 255) & 0x0F) << 8) | (((g * 15 / 255) & 0x0F) << 4) | ((b * 15 / 255) & 0x0F);
             }
             function exportModifiedPak() {
+              const mods = pakEntries.filter(x => x.modifiedData !== null)
+                .map(x => ({ offset: x.offset, size: x.size, b64: bytesToB64(x.modifiedData) }));
+              if (!mods.length) { statusLog.textContent = "Aucune modification a exporter."; return; }
               statusLog.textContent = "Compilation native en cours...";
-              const mods = pakEntries.filter(x => x.modifiedData !== null).map(x => ({ index: x.index, b64: bytesToB64(x.modifiedData) }));
               window.webkit.messageHandlers.nativeBridge.postMessage({ cmd: "exportPak", mods: mods });
             }
           </script>
