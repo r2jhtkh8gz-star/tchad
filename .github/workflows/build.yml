@@ -143,7 +143,7 @@ jobs:
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
             <title>FTG Pak & FTC Studio</title>
             <style>
-              :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --accent:#00d26a; --accent-dark:#009e4f; --text:#e6edf3; --muted:#8b949e; }
+              :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --accent:#00d26a; --text:#e6edf3; --muted:#8b949e; }
               * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,sans-serif; }
               body { background:var(--bg); color:var(--text); padding:calc(14px + env(safe-area-inset-top)) 14px 80px; }
               header { display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:14px; }
@@ -166,15 +166,16 @@ jobs:
               .file-name { font-weight:600; word-break:break-all; }
               .file-meta { font-size:11px; color:var(--muted); }
               #previewBox { display:none; text-align:center; }
-              canvas { background-image:linear-gradient(45deg,#1c2128 25%,transparent 25%),linear-gradient(-45deg,#1c2128 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1c2128 75%),linear-gradient(-45deg,transparent 75%,#1c2128 75%); background-size:16px 16px; background-position:0 0,0 8px,8px -8px,-8px 0; border:1px solid var(--border); border-radius:8px; width:160px; height:160px; image-rendering:pixelated; margin:10px auto; display:block; }
-              #statusLog { font-size:12px; color:var(--muted); margin-top:8px; text-align:center; }
+              canvas { background:#1c2128; border:1px solid var(--border); border-radius:8px; width:160px; height:160px; image-rendering:pixelated; margin:10px auto; display:block; }
+              #statusLog { font-size:12px; color:var(--muted); margin-top:8px; text-align:center; word-break:break-word; }
             </style>
+
           </head>
           <body>
             <header><h1>FTG Pak & FTC Studio</h1><span class="badge">XPK v29 • PVRTC</span></header>
             <div class="card">
-              <input type="file" id="pakInput" accept=".pak,.ftc" hidden />
-              <button class="btn btn-primary" onclick="document.getElementById('pakInput').click()">📂 Ouvrir models.pak ou .ftc</button>
+              <input type="file" id="pakInput" hidden />
+              <label for="pakInput" class="btn btn-primary">📂 Ouvrir models.pak ou .ftc</label>
               <div id="statusLog">Prêt. Sélectionne ton archive DLS 19.</div>
               <div class="stats" id="pakStats" style="display:none;">
                 <div class="stat-box"><div class="stat-val" id="statFiles">0</div><div class="stat-lbl">Fichiers</div></div>
@@ -191,34 +192,35 @@ jobs:
               <h3 id="selectedTitle" style="font-size:15px;margin-bottom:4px;">Aperçu Texture</h3>
               <div id="selectedInfo" class="file-meta">64x64 • 2816 octets</div>
               <canvas id="texCanvas" width="64" height="64"></canvas>
-              <input type="file" id="pngInput" accept="image/png,image/jpeg" hidden />
+              <input type="file" id="pngInput" accept="image/*" hidden />
               <div class="row">
                 <button class="btn btn-secondary" onclick="downloadCurrentPng()">⬇️ Exporter PNG</button>
-                <button class="btn btn-primary" onclick="document.getElementById('pngInput').click()">🔄 Remplacer (PNG → FTC)</button>
+                <label for="pngInput" class="btn btn-primary">🔄 Remplacer (PNG → FTC)</label>
               </div>
               <div class="row"><button class="btn btn-secondary" onclick="downloadCurrentRaw()">📦 Extraire brut</button></div>
             </div>
-            <script>
-              let pakBuffer = null;
-              let pakEntries = [];
-              let selectedIndex = -1;
-              let singleFtcMode = false;
-              let singleFtcData = null;
-              let singleFtcName = "";
+          <script>
+            let pakFileObj = null;
+            let pakEntries = [];
+            let selectedIndex = -1;
+            let singleFtcMode = false;
+            let singleFtcData = null;
+            let singleFtcName = "";
 
-              const statusLog = document.getElementById("statusLog");
-              const fileList = document.getElementById("fileList");
-              const searchInput = document.getElementById("searchInput");
+            const statusLog = document.getElementById("statusLog");
+            const fileList = document.getElementById("fileList");
+            const searchInput = document.getElementById("searchInput");
 
-              document.getElementById("pakInput").addEventListener("change", async (e) => {
+            document.getElementById("pakInput").addEventListener("change", async (e) => {
+              try {
                 const file = e.target.files[0];
-                if (!file) return;
-                statusLog.textContent = "Lecture de " + file.name + "...";
-                const buffer = await file.arrayBuffer();
+                if (!file) { statusLog.textContent = "Aucun fichier sélectionné."; return; }
+                statusLog.textContent = "Lecture de " + file.name + " (" + (file.size / 1024).toFixed(0) + " Ko)...";
 
-                if (file.name.toLowerCase().endsWith(".ftc")) {
+                if (file.name.toLowerCase().endsWith(".ftc") || file.size < 500000) {
+                  const buf = await file.arrayBuffer();
                   singleFtcMode = true;
-                  singleFtcData = new Uint8Array(buffer);
+                  singleFtcData = new Uint8Array(buf);
                   singleFtcName = file.name;
                   document.getElementById("pakStats").style.display = "none";
                   searchInput.style.display = "none";
@@ -230,346 +232,360 @@ jobs:
                 }
 
                 singleFtcMode = false;
-                pakBuffer = buffer;
-                parseXpkArchive(buffer, file.name);
-              });
+                pakFileObj = file;
+                const headerSlice = await file.slice(0, 262144).arrayBuffer();
+                parseXpkArchive(headerSlice, file.name, file.size);
+              } catch (err) {
+                statusLog.textContent = "Erreur lecture : " + err.message;
+              }
+            });
 
-              function parseXpkArchive(buffer, fileName) {
-                const view = new DataView(buffer);
-                const bytes = new Uint8Array(buffer);
+            function parseXpkArchive(buffer, fileName, totalFileSize) {
+              const view = new DataView(buffer);
+              const bytes = new Uint8Array(buffer);
 
-                if (bytes[0] !== 0x00 || bytes[1] !== 0x4B || bytes[2] !== 0x50 || bytes[3] !== 0x58) {
-                  statusLog.textContent = "Erreur : archive XPK invalide.";
-                  return;
-                }
-
-                const version = view.getUint32(4, true);
-                const fileCount = view.getUint32(8, true);
-                const nameTableSize = view.getUint32(12, true);
-
-                pakEntries = [];
-                const headerSize = 16;
-                const entrySize = 16;
-                const namesStart = headerSize + (fileCount * entrySize);
-                const decoder = new TextDecoder("utf-8");
-
-                for (let i = 0; i < fileCount; i++) {
-                  const pos = headerSize + i * entrySize;
-                  if (pos + entrySize > buffer.byteLength) break;
-
-                  const dataOffset = view.getUint32(pos, true);
-                  const dataSize = view.getUint32(pos + 4, true);
-                  const flagVal = view.getUint32(pos + 8, true);
-                  const nameRelOffset = view.getUint32(pos + 12, true);
-
-                  let fullName = "fichier_" + i + ".bin";
-                  const absNamePos = namesStart + nameRelOffset;
-                  if (absNamePos < buffer.byteLength) {
-                    let end = absNamePos;
-                    while (end < buffer.byteLength && bytes[end] !== 0) end++;
-                    const d = decoder.decode(bytes.subarray(absNamePos, end)).trim();
-                    if (d.length > 0) fullName = d;
-                  }
-
-                  pakEntries.push({
-                    index: i,
-                    name: fullName,
-                    offset: dataOffset,
-                    size: dataSize,
-                    flags: flagVal,
-                    nameRelOffset: nameRelOffset,
-                    modifiedData: null
-                  });
-                }
-
-                document.getElementById("pakStats").style.display = "grid";
-                document.getElementById("statFiles").textContent = pakEntries.length;
-                document.getElementById("statMod").textContent = "0";
-                document.getElementById("statSize").textContent = (buffer.byteLength / (1024 * 1024)).toFixed(1) + " Mo";
-                searchInput.style.display = "block";
-                document.getElementById("exportRow").style.display = "flex";
-                statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length + " fichiers)";
-                renderFileList("");
+              if (bytes[0] !== 0x00 || bytes[1] !== 0x4B || bytes[2] !== 0x50 || bytes[3] !== 0x58) {
+                statusLog.textContent = "Erreur : archive XPK invalide.";
+                return;
               }
 
-              searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
+              const version = view.getUint32(4, true);
+              const fileCount = view.getUint32(8, true);
+              const nameTableSize = view.getUint32(12, true);
 
-              function renderFileList(query) {
-                fileList.innerHTML = "";
-                pakEntries.filter(item => item.name.toLowerCase().includes(query)).slice(0, 120).forEach(item => {
-                  const div = document.createElement("div");
-                  div.className = "file-item" + (item.modifiedData ? " modified" : "");
-                  const currentSize = item.modifiedData ? item.modifiedData.length : item.size;
-                  div.innerHTML = '<div><div class="file-name">' + item.name + '</div><div class="file-meta">' + currentSize + ' octets ' + (item.modifiedData ? '• MODIFIÉ' : '') + '</div></div><button class="btn btn-secondary btn-sm" onclick="selectEntry(' + item.index + ')">Ouvrir</button>';
-                  fileList.appendChild(div);
+              pakEntries = [];
+              const headerSize = 16;
+              const entrySize = 16;
+              const namesStart = headerSize + (fileCount * entrySize);
+              const decoder = new TextDecoder("utf-8");
+
+              for (let i = 0; i < fileCount; i++) {
+                const pos = headerSize + i * entrySize;
+                if (pos + entrySize > buffer.byteLength) break;
+
+                const dataOffset = view.getUint32(pos, true);
+                const dataSize = view.getUint32(pos + 4, true);
+                const flagVal = view.getUint32(pos + 8, true);
+                const nameRelOffset = view.getUint32(pos + 12, true);
+
+                let fullName = "fichier_" + i + ".bin";
+                const absNamePos = namesStart + nameRelOffset;
+                if (absNamePos < buffer.byteLength) {
+                  let end = absNamePos;
+                  while (end < buffer.byteLength && bytes[end] !== 0) end++;
+                  const d = decoder.decode(bytes.subarray(absNamePos, end)).trim();
+                  if (d.length > 0) fullName = d;
+                }
+
+                pakEntries.push({
+                  index: i,
+                  name: fullName,
+                  offset: dataOffset,
+                  size: dataSize,
+                  flags: flagVal,
+                  nameRelOffset: nameRelOffset,
+                  modifiedData: null
                 });
               }
 
-              function selectEntry(idx) {
-                selectedIndex = idx;
-                const entry = pakEntries[idx];
-                const data = entry.modifiedData || new Uint8Array(pakBuffer, entry.offset, entry.size);
-                openFtcPreview(entry.name, data);
-              }
+              document.getElementById("pakStats").style.display = "grid";
+              document.getElementById("statFiles").textContent = pakEntries.length;
+              document.getElementById("statMod").textContent = "0";
+              document.getElementById("statSize").textContent = (totalFileSize / (1024 * 1024)).toFixed(1) + " Mo";
+              searchInput.style.display = "block";
+              document.getElementById("exportRow").style.display = "flex";
+              statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length + " fichiers)";
+              renderFileList("");
+            }
 
-              function getDimensionsFromFtcSize(b) {
-                const s = [
-                  { dim: 512, bytes: 174768 },
-                  { dim: 256, bytes: 43704 },
-                  { dim: 128, bytes: 10944 },
-                  { dim: 64,  bytes: 2816 },
-                  { dim: 32,  bytes: 768 },
-                  { dim: 16,  bytes: 256 }
-                ];
-                for (const x of s) {
-                  if (b === x.bytes || b === (x.dim * x.dim) / 2) return x.dim;
-                }
-                if (b >= 131072) return 512;
-                if (b >= 32768) return 256;
-                if (b >= 8192) return 128;
-                if (b >= 2048) return 64;
-                return 32;
-              }
+            searchInput.addEventListener("input", (e) => renderFileList(e.target.value.toLowerCase()));
 
-              function openFtcPreview(name, data) {
-                const pb = document.getElementById("previewBox");
-                const c = document.getElementById("texCanvas");
-                const ctx = c.getContext("2d");
-                pb.style.display = "block";
-                document.getElementById("selectedTitle").textContent = name;
-                const dim = getDimensionsFromFtcSize(data.length);
-                c.width = dim;
-                c.height = dim;
-                document.getElementById("selectedInfo").textContent = dim + "×" + dim + " px • " + data.length + " octets (PVRTC 4bpp)";
-                ctx.putImageData(decodePvrtc4bpp(data, dim, dim), 0, 0);
-                pb.scrollIntoView({ behavior: "smooth" });
-              }
-
-              function mortonIndex(x, y) {
-                let z = 0;
-                for (let i = 0; i < 16; i++) {
-                  z |= ((x & (1 << i)) << i) | ((y & (1 << i)) << (i + 1));
-                }
-                return z;
-              }
-
-              function decodePvrtc4bpp(bytes, width, height) {
-                const bxCount = Math.max(2, width >> 2);
-                const byCount = Math.max(2, height >> 2);
-                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-                const out = new ImageData(width, height);
-                const px = out.data;
-
-                const cA = new Uint8Array(bxCount * byCount * 4);
-                const cB = new Uint8Array(bxCount * byCount * 4);
-                const mod = new Uint32Array(bxCount * byCount);
-
-                for (let by = 0; by < byCount; by++) {
-                  for (let bx = 0; bx < bxCount; bx++) {
-                    const bp = mortonIndex(bx, by) * 8;
-                    if (bp + 8 > bytes.length) continue;
-                    const idx = by * bxCount + bx;
-                    mod[idx] = view.getUint32(bp, true);
-                    const cb = view.getUint32(bp + 4, true);
-                    decodeColor15(cb & 0x7FFF, (cb & 0x8000) !== 0, cA, idx * 4);
-                    decodeColor15((cb >>> 16) & 0x7FFF, (cb & 0x80000000) !== 0, cB, idx * 4);
-                  }
-                }
-
-                const wArr =;
-                for (let y = 0; y < height; y++) {
-                  for (let x = 0; x < width; x++) {
-                    const bIdx = Math.min(byCount - 1, y >> 2) * bxCount + Math.min(bxCount - 1, x >> 2);
-                    const w = wArr[(mod[bIdx] >>> (((y & 3) * 4 + (x & 3)) * 2)) & 3];
-                    const cOff = bIdx * 4;
-                    const pOff = (y * width + x) * 4;
-                    px[pOff]     = ((8 - w) * cA[cOff]     + w * cB[cOff]) >> 3;
-                    px[pOff + 1] = ((8 - w) * cA[cOff + 1] + w * cB[cOff + 1]) >> 3;
-                    px[pOff + 2] = ((8 - w) * cA[cOff + 2] + w * cB[cOff + 2]) >> 3;
-                    px[pOff + 3] = ((8 - w) * cA[cOff + 3] + w * cB[cOff + 3]) >> 3;
-                  }
-                }
-                return out;
-              }
-
-              function decodeColor15(raw, op, dst, o) {
-                if (op) {
-                  dst[o]     = ((raw >>> 10) & 0x1F) * 255 / 31;
-                  dst[o + 1] = ((raw >>> 5)  & 0x1F) * 255 / 31;
-                  dst[o + 2] = (raw & 0x1F) * 255 / 31;
-                  dst[o + 3] = 255;
-                } else {
-                  dst[o + 3] = ((raw >>> 12) & 0x07) * 255 / 7;
-                  dst[o]     = ((raw >>> 8)  & 0x0F) * 255 / 15;
-                  dst[o + 1] = ((raw >>> 4)  & 0x0F) * 255 / 15;
-                  dst[o + 2] = (raw & 0x0F) * 255 / 15;
-                }
-              }
-
-              function downloadCurrentPng() {
-                const c = document.getElementById("texCanvas");
-                const l = document.createElement("a");
-                const bn = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name;
-                l.download = bn.replace(/\.[^/.]+$/, "") + ".png";
-                l.href = c.toDataURL("image/png");
-                l.click();
-              }
-
-              function downloadCurrentRaw() {
-                const d = singleFtcMode
-                  ? singleFtcData
-                  : (pakEntries[selectedIndex].modifiedData || new Uint8Array(pakBuffer, pakEntries[selectedIndex].offset, pakEntries[selectedIndex].size));
-                triggerBlobDownload(d, singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name.split("/").pop());
-              }
-
-              document.getElementById("pngInput").addEventListener("change", (e) => {
-                const file = e.target.files[0];
-                if (!file) return;
-                const r = new FileReader();
-                r.onload = (ev) => {
-                  const img = new Image();
-                  img.onload = () => {
-                    const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size;
-                    const dim = getDimensionsFromFtcSize(tb);
-                    const nf = encodePngToFtc(img, dim, tb);
-                    if (singleFtcMode) {
-                      singleFtcData = nf;
-                      openFtcPreview(singleFtcName, singleFtcData);
-                      statusLog.textContent = "Converti en .ftc (" + nf.length + " octets) !";
-                    } else {
-                      pakEntries[selectedIndex].modifiedData = nf;
-                      document.getElementById("statMod").textContent = pakEntries.filter(x => x.modifiedData !== null).length;
-                      openFtcPreview(pakEntries[selectedIndex].name, nf);
-                      renderFileList(searchInput.value.toLowerCase());
-                      statusLog.textContent = "Remplacé ! Clique sur Compiler.";
-                    }
-                  };
-                  img.src = ev.target.result;
-                };
-                r.readAsDataURL(file);
+            function renderFileList(query) {
+              fileList.innerHTML = "";
+              pakEntries.filter(item => item.name.toLowerCase().includes(query)).slice(0, 120).forEach(item => {
+                const div = document.createElement("div");
+                div.className = "file-item" + (item.modifiedData ? " modified" : "");
+                const currentSize = item.modifiedData ? item.modifiedData.length : item.size;
+                div.innerHTML = '<div><div class="file-name">' + item.name + '</div><div class="file-meta">' + currentSize + ' octets ' + (item.modifiedData ? '• MODIFIÉ' : '') + '</div></div><button class="btn btn-secondary btn-sm" onclick="selectEntry(' + item.index + ')">Ouvrir</button>';
+                fileList.appendChild(div);
               });
+            }
 
-              function encodePngToFtc(img, baseDim, exactBytes) {
-                const out = new Uint8Array(exactBytes);
-                let wo = 0, cd = baseDim;
-                while (wo < exactBytes) {
-                  const d = Math.max(1, cd);
-                  const lb = encodeSingleMipLevel(img, d);
-                  const cl = Math.min(lb.length, exactBytes - wo);
-                  out.set(lb.subarray(0, cl), wo);
-                  wo += cl;
-                  if (cd <= 1 && wo < exactBytes) {
-                    while (wo < exactBytes) {
-                      const pl = Math.min(lb.length, exactBytes - wo);
-                      out.set(lb.subarray(0, pl), wo);
-                      wo += pl;
-                    }
-                    break;
+            async function selectEntry(idx) {
+              selectedIndex = idx;
+              const entry = pakEntries[idx];
+              if (entry.modifiedData) {
+                openFtcPreview(entry.name, entry.modifiedData);
+              } else {
+                const sliceBuf = await pakFileObj.slice(entry.offset, entry.offset + entry.size).arrayBuffer();
+                openFtcPreview(entry.name, new Uint8Array(sliceBuf));
+              }
+            }
+            function getDimensionsFromFtcSize(b) {
+              const s = [
+                { dim: 512, bytes: 174768 },
+                { dim: 256, bytes: 43704 },
+                { dim: 128, bytes: 10944 },
+                { dim: 64,  bytes: 2816 },
+                { dim: 32,  bytes: 768 },
+                { dim: 16,  bytes: 256 }
+              ];
+              for (const x of s) {
+                if (b === x.bytes || b === (x.dim * x.dim) / 2) return x.dim;
+              }
+              if (b >= 131072) return 512;
+              if (b >= 32768) return 256;
+              if (b >= 8192) return 128;
+              if (b >= 2048) return 64;
+              return 32;
+            }
+
+            function openFtcPreview(name, data) {
+              const pb = document.getElementById("previewBox");
+              const c = document.getElementById("texCanvas");
+              const ctx = c.getContext("2d");
+              pb.style.display = "block";
+              document.getElementById("selectedTitle").textContent = name;
+              const dim = getDimensionsFromFtcSize(data.length);
+              c.width = dim;
+              c.height = dim;
+              document.getElementById("selectedInfo").textContent = dim + "×" + dim + " px • " + data.length + " octets (PVRTC 4bpp)";
+              ctx.putImageData(decodePvrtc4bpp(data, dim, dim), 0, 0);
+              pb.scrollIntoView({ behavior: "smooth" });
+            }
+
+            function mortonIndex(x, y) {
+              let z = 0;
+              for (let i = 0; i < 16; i++) {
+                z |= ((x & (1 << i)) << i) | ((y & (1 << i)) << (i + 1));
+              }
+              return z;
+            }
+
+            function decodePvrtc4bpp(bytes, width, height) {
+              const bxCount = Math.max(2, width >> 2);
+              const byCount = Math.max(2, height >> 2);
+              const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+              const out = new ImageData(width, height);
+              const px = out.data;
+
+              const cA = new Uint8Array(bxCount * byCount * 4);
+              const cB = new Uint8Array(bxCount * byCount * 4);
+              const mod = new Uint32Array(bxCount * byCount);
+
+              for (let by = 0; by < byCount; by++) {
+                for (let bx = 0; bx < bxCount; bx++) {
+                  const bp = mortonIndex(bx, by) * 8;
+                  if (bp + 8 > bytes.length) continue;
+                  const idx = by * bxCount + bx;
+                  mod[idx] = view.getUint32(bp, true);
+                  const cb = view.getUint32(bp + 4, true);
+                  decodeColor15(cb & 0x7FFF, (cb & 0x8000) !== 0, cA, idx * 4);
+                  decodeColor15((cb >>> 16) & 0x7FFF, (cb & 0x80000000) !== 0, cB, idx * 4);
+                }
+              }
+
+              const wArr =;
+              for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                  const bIdx = Math.min(byCount - 1, y >> 2) * bxCount + Math.min(bxCount - 1, x >> 2);
+                  const w = wArr[(mod[bIdx] >>> (((y & 3) * 4 + (x & 3)) * 2)) & 3];
+                  const cOff = bIdx * 4;
+                  const pOff = (y * width + x) * 4;
+                  px[pOff]     = ((8 - w) * cA[cOff]     + w * cB[cOff]) >> 3;
+                  px[pOff + 1] = ((8 - w) * cA[cOff + 1] + w * cB[cOff + 1]) >> 3;
+                  px[pOff + 2] = ((8 - w) * cA[cOff + 2] + w * cB[cOff + 2]) >> 3;
+                  px[pOff + 3] = ((8 - w) * cA[cOff + 3] + w * cB[cOff + 3]) >> 3;
+                }
+              }
+              return out;
+            }
+
+            function decodeColor15(raw, op, dst, o) {
+              if (op) {
+                dst[o]     = ((raw >>> 10) & 0x1F) * 255 / 31;
+                dst[o + 1] = ((raw >>> 5)  & 0x1F) * 255 / 31;
+                dst[o + 2] = (raw & 0x1F) * 255 / 31;
+                dst[o + 3] = 255;
+              } else {
+                dst[o + 3] = ((raw >>> 12) & 0x07) * 255 / 7;
+                dst[o]     = ((raw >>> 8)  & 0x0F) * 255 / 15;
+                dst[o + 1] = ((raw >>> 4)  & 0x0F) * 255 / 15;
+                dst[o + 2] = (raw & 0x0F) * 255 / 15;
+              }
+            }
+
+            function downloadCurrentPng() {
+              const c = document.getElementById("texCanvas");
+              const l = document.createElement("a");
+              const bn = singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name;
+              l.download = bn.replace(/\.[^/.]+$/, "") + ".png";
+              l.href = c.toDataURL("image/png");
+              l.click();
+            }
+
+            async function downloadCurrentRaw() {
+              let d;
+              if (singleFtcMode) {
+                d = singleFtcData;
+              } else if (pakEntries[selectedIndex].modifiedData) {
+                d = pakEntries[selectedIndex].modifiedData;
+              } else {
+                const e = pakEntries[selectedIndex];
+                d = new Uint8Array(await pakFileObj.slice(e.offset, e.offset + e.size).arrayBuffer());
+              }
+              triggerBlobDownload(d, singleFtcMode ? singleFtcName : pakEntries[selectedIndex].name.split("/").pop());
+            }
+
+            document.getElementById("pngInput").addEventListener("change", (e) => {
+              const file = e.target.files[0];
+              if (!file) return;
+              const r = new FileReader();
+              r.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                  const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size;
+                  const dim = getDimensionsFromFtcSize(tb);
+                  const nf = encodePngToFtc(img, dim, tb);
+                  if (singleFtcMode) {
+                    singleFtcData = nf;
+                    openFtcPreview(singleFtcName, singleFtcData);
+                    statusLog.textContent = "Converti en .ftc (" + nf.length + " octets) !";
+                  } else {
+                    pakEntries[selectedIndex].modifiedData = nf;
+                    document.getElementById("statMod").textContent = pakEntries.filter(x => x.modifiedData !== null).length;
+                    openFtcPreview(pakEntries[selectedIndex].name, nf);
+                    renderFileList(searchInput.value.toLowerCase());
+                    statusLog.textContent = "Remplacé ! Clique sur Compiler.";
                   }
-                  cd = cd >> 1;
+                };
+                img.src = ev.target.result;
+              };
+              r.readAsDataURL(file);
+            });
+
+            function encodePngToFtc(img, baseDim, exactBytes) {
+              const out = new Uint8Array(exactBytes);
+              let wo = 0, cd = baseDim;
+              while (wo < exactBytes) {
+                const d = Math.max(1, cd);
+                const lb = encodeSingleMipLevel(img, d);
+                const cl = Math.min(lb.length, exactBytes - wo);
+                out.set(lb.subarray(0, cl), wo);
+                wo += cl;
+                if (cd <= 1 && wo < exactBytes) {
+                  while (wo < exactBytes) {
+                    const pl = Math.min(lb.length, exactBytes - wo);
+                    out.set(lb.subarray(0, pl), wo);
+                    wo += pl;
+                  }
+                  break;
                 }
-                return out;
+                cd = cd >> 1;
               }
+              return out;
+            }
 
-              function encodeSingleMipLevel(img, dim) {
-                const tc = document.createElement("canvas");
-                tc.width = dim;
-                tc.height = dim;
-                const ctx = tc.getContext("2d");
-                ctx.clearRect(0, 0, dim, dim);
-                ctx.drawImage(img, 0, 0, dim, dim);
+            function encodeSingleMipLevel(img, dim) {
+              const tc = document.createElement("canvas");
+              tc.width = dim;
+              tc.height = dim;
+              const ctx = tc.getContext("2d");
+              ctx.clearRect(0, 0, dim, dim);
+              ctx.drawImage(img, 0, 0, dim, dim);
 
-                const id = ctx.getImageData(0, 0, dim, dim).data;
-                const bxC = Math.max(2, dim >> 2);
-                const byC = Math.max(2, dim >> 2);
-                const lo = new Uint8Array(bxC * byC * 8);
-                const v = new DataView(lo.buffer);
+              const id = ctx.getImageData(0, 0, dim, dim).data;
+              const bxC = Math.max(2, dim >> 2);
+              const byC = Math.max(2, dim >> 2);
+              const lo = new Uint8Array(bxC * byC * 8);
+              const v = new DataView(lo.buffer);
 
-                for (let by = 0; by < byC; by++) {
-                  for (let bx = 0; bx < bxC; bx++) {
-                    let minR = 255, minG = 255, minB = 255, minA = 255;
-                    let maxR = 0, maxG = 0, maxB = 0, maxA = 0;
-                    let minL = 99999, maxL = -1;
+              for (let by = 0; by < byC; by++) {
+                for (let bx = 0; bx < bxC; bx++) {
+                  let minR = 255, minG = 255, minB = 255, minA = 255;
+                  let maxR = 0, maxG = 0, maxB = 0, maxA = 0;
+                  let minL = 99999, maxL = -1;
 
-                    for (let py = 0; py < 4; py++) {
-                      for (let px = 0; px < 4; px++) {
-                        const x = Math.min(dim - 1, bx * 4 + px);
-                        const y = Math.min(dim - 1, by * 4 + py);
-                        const i = (y * dim + x) * 4;
-                        const r = id[i], g = id[i + 1], b = id[i + 2], a = id[i + 3];
-                        const l = r * 2 + g * 3 + b + a * 2;
-                        if (l < minL) { minL = l; minR = r; minG = g; minB = b; minA = a; }
-                        if (l > maxL) { maxL = l; maxR = r; maxG = g; maxB = b; maxA = a; }
-                      }
-                    }
-
-                    const cw = (encodeColor15(minR, minG, minB, minA) & 0xFFFF) | ((encodeColor15(maxR, maxG, maxB, maxA) & 0xFFFF) << 16);
-                    let mw = 0;
-                    const den = Math.max(1, maxL - minL);
-
-                    for (let py = 0; py < 4; py++) {
-                      for (let px = 0; px < 4; px++) {
-                        const x = Math.min(dim - 1, bx * 4 + px);
-                        const y = Math.min(dim - 1, by * 4 + py);
-                        const i = (y * dim + x) * 4;
-                        const rat = ((id[i] * 2 + id[i + 1] * 3 + id[i + 2] + id[i + 3] * 2) - minL) / den;
-                        mw |= ((rat > 0.8 ? 3 : rat > 0.5 ? 2 : rat > 0.2 ? 1 : 0) << ((py * 4 + px) * 2));
-                      }
-                    }
-
-                    const bp = mortonIndex(bx, by) * 8;
-                    if (bp + 8 <= lo.length) {
-                      v.setUint32(bp, mw >>> 0, true);
-                      v.setUint32(bp + 4, cw >>> 0, true);
+                  for (let py = 0; py < 4; py++) {
+                    for (let px = 0; px < 4; px++) {
+                      const x = Math.min(dim - 1, bx * 4 + px);
+                      const y = Math.min(dim - 1, by * 4 + py);
+                      const i = (y * dim + x) * 4;
+                      const r = id[i], g = id[i + 1], b = id[i + 2], a = id[i + 3];
+                      const l = r * 2 + g * 3 + b + a * 2;
+                      if (l < minL) { minL = l; minR = r; minG = g; minB = b; minA = a; }
+                      if (l > maxL) { maxL = l; maxR = r; maxG = g; maxB = b; maxA = a; }
                     }
                   }
-                }
-                return lo;
-              }
 
-              function encodeColor15(r, g, b, a) {
-                if (a >= 240) return 0x8000 | (((r * 31 / 255) & 0x1F) << 10) | (((g * 31 / 255) & 0x1F) << 5) | ((b * 31 / 255) & 0x1F);
-                return (((a * 7 / 255) & 0x07) << 12) | (((r * 15 / 255) & 0x0F) << 8) | (((g * 15 / 255) & 0x0F) << 4) | ((b * 15 / 255) & 0x0F);
-              }
+                  const cw = (encodeColor15(minR, minG, minB, minA) & 0xFFFF) | ((encodeColor15(maxR, maxG, maxB, maxA) & 0xFFFF) << 16);
+                  let mw = 0;
+                  const den = Math.max(1, maxL - minL);
 
-              function exportModifiedPak() {
-                if (!pakBuffer || !pakEntries.length) return;
-                statusLog.textContent = "Compilation de models.pak...";
-                const ov = new DataView(pakBuffer), ob = new Uint8Array(pakBuffer), fc = pakEntries.length, hs = 16, es = 16, nts = ov.getUint32(12, true), tns = hs + (fc * es) + nts;
-                let tdb = 0;
-                const ao = [];
-                for (let i = 0; i < fc; i++) {
-                  const e = pakEntries[i], dl = e.modifiedData ? e.modifiedData.length : e.size;
-                  ao.push(tns + tdb);
-                  tdb += (dl + 15) & ~15;
-                }
-                const fs = tns + tdb, out = new ArrayBuffer(fs), outV = new DataView(out), outB = new Uint8Array(out);
-                outB.set(ob.subarray(0, hs), 0);
-                const ns = hs + (fc * es);
-                outB.set(ob.subarray(ns, ns + nts), ns);
-                for (let i = 0; i < fc; i++) {
-                  const e = pakEntries[i], p = hs + i * es, no = ao[i], ch = e.modifiedData ? e.modifiedData : ob.subarray(e.offset, e.offset + e.size);
-                  outV.setUint32(p, no, true);
-                  outV.setUint32(p + 4, ch.length, true);
-                  outV.setUint32(p + 8, e.flags, true);
-                  outV.setUint32(p + 12, e.nameRelOffset, true);
-                  outB.set(ch, no);
-                }
-                triggerBlobDownload(outB, "models.pak");
-                statusLog.textContent = "models.pak compilé (" + (fs / (1024 * 1024)).toFixed(1) + " Mo) !";
-              }
+                  for (let py = 0; py < 4; py++) {
+                    for (let px = 0; px < 4; px++) {
+                      const x = Math.min(dim - 1, bx * 4 + px);
+                      const y = Math.min(dim - 1, by * 4 + py);
+                      const i = (y * dim + x) * 4;
+                      const rat = ((id[i] * 2 + id[i + 1] * 3 + id[i + 2] + id[i + 3] * 2) - minL) / den;
+                      mw |= ((rat > 0.8 ? 3 : rat > 0.5 ? 2 : rat > 0.2 ? 1 : 0) << ((py * 4 + px) * 2));
+                    }
+                  }
 
-              function triggerBlobDownload(u8, fn) {
-                const b = new Blob([u8], { type: "application/octet-stream" }), u = URL.createObjectURL(b), a = document.createElement("a");
-                a.href = u;
-                a.download = fn;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(u), 5000);
+                  const bp = mortonIndex(bx, by) * 8;
+                  if (bp + 8 <= lo.length) {
+                    v.setUint32(bp, mw >>> 0, true);
+                    v.setUint32(bp + 4, cw >>> 0, true);
+                  }
+                }
               }
-                        </script>
-               </body>
+              return lo;
+            }
+
+            function encodeColor15(r, g, b, a) {
+              if (a >= 240) return 0x8000 | (((r * 31 / 255) & 0x1F) << 10) | (((g * 31 / 255) & 0x1F) << 5) | ((b * 31 / 255) & 0x1F);
+              return (((a * 7 / 255) & 0x07) << 12) | (((r * 15 / 255) & 0x0F) << 8) | (((g * 15 / 255) & 0x0F) << 4) | ((b * 15 / 255) & 0x0F);
+            }
+
+            async function exportModifiedPak() {
+              if (!pakFileObj || !pakEntries.length) return;
+              statusLog.textContent = "Compilation de models.pak en cours...";
+              const fullBuf = await pakFileObj.arrayBuffer();
+              const ov = new DataView(fullBuf), ob = new Uint8Array(fullBuf), fc = pakEntries.length, hs = 16, es = 16, nts = ov.getUint32(12, true), tns = hs + (fc * es) + nts;
+              let tdb = 0;
+              const ao = [];
+              for (let i = 0; i < fc; i++) {
+                const e = pakEntries[i], dl = e.modifiedData ? e.modifiedData.length : e.size;
+                ao.push(tns + tdb);
+                tdb += (dl + 15) & ~15;
+              }
+              const fs = tns + tdb, out = new ArrayBuffer(fs), outV = new DataView(out), outB = new Uint8Array(out);
+              outB.set(ob.subarray(0, hs), 0);
+              const ns = hs + (fc * es);
+              outB.set(ob.subarray(ns, ns + nts), ns);
+              for (let i = 0; i < fc; i++) {
+                const e = pakEntries[i], p = hs + i * es, no = ao[i], ch = e.modifiedData ? e.modifiedData : ob.subarray(e.offset, e.offset + e.size);
+                outV.setUint32(p, no, true);
+                outV.setUint32(p + 4, ch.length, true);
+                outV.setUint32(p + 8, e.flags, true);
+                outV.setUint32(p + 12, e.nameRelOffset, true);
+                outB.set(ch, no);
+              }
+              triggerBlobDownload(outB, "models.pak");
+              statusLog.textContent = "models.pak compilé (" + (fs / (1024 * 1024)).toFixed(1) + " Mo) !";
+            }
+
+            function triggerBlobDownload(u8, fn) {
+              const b = new Blob([u8], { type: "application/octet-stream" }), u = URL.createObjectURL(b), a = document.createElement("a");
+              a.href = u;
+              a.download = fn;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              setTimeout(() => URL.revokeObjectURL(u), 5000);
+            }
+          </script>
+          </body>
           </html>
           FIN_FICHIER
 
@@ -582,4 +598,3 @@ jobs:
         with:
           name: FTGStudio-ipa
           path: packages/*.ipa
-
