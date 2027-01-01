@@ -329,16 +329,37 @@ jobs:
               }
               return s;
             }
+            function scoreStart(bytes, view, start, totalFileSize) {
+              let score = 0;
+              for (let i = 0; i < 200; i++) {
+                const pos = start + i * 24;
+                if (pos + 24 > bytes.length) break;
+                const offset = view.getUint32(pos, true) + view.getUint32(pos + 4, true) * 4294967296;
+                const nameOff = view.getUint32(pos + 16, true);
+                const size = view.getUint32(pos + 20, true);
+                if (size > 0 && offset > 0 && offset + size <= totalFileSize) {
+                  score += 2;
+                  const n = readNameAt(bytes, 93506 + nameOff);
+                  if (n.length >= 3 && n.includes(".")) score += 3;
+                }
+              }
+              return score;
+            }
             function parseXpkArchive(bytes, fileName, totalFileSize) {
               const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
               const version = view.getUint32(4, true);
               const fileCount = view.getUint32(8, true);
               const treeSize = view.getUint32(12, true);
-              const entriesStart = 0x38 + treeSize;
+              const guessStart = 0x38 + treeSize;
+              let bestStart = guessStart, bestScore = -1;
+              for (let s = 0x38; s < Math.min(bytes.length - 24 * 10, 200000); s += 4) {
+                const sc = scoreStart(bytes, view, s, totalFileSize);
+                if (sc > bestScore) { bestScore = sc; bestStart = s; }
+              }
               const raw = [];
               let validCount = 0;
               for (let i = 0; i < fileCount; i++) {
-                const pos = entriesStart + i * 24;
+                const pos = bestStart + i * 24;
                 if (pos + 24 > bytes.length) break;
                 const offset = view.getUint32(pos, true) + view.getUint32(pos + 4, true) * 4294967296;
                 const nameOff = view.getUint32(pos + 16, true);
@@ -347,8 +368,8 @@ jobs:
                 if (valid) validCount++;
                 raw.push({ index: i, offset: offset, size: size, nameOff: nameOff, valid: valid });
               }
-              const bases = [entriesStart + fileCount * 24, 217588, 138752, 93506, 78892, 0];
-              let bestBase = bases[0], bestScore = -1, scoreTxt = "";
+              const bases = [93506, bestStart + fileCount * 24, 217588, 138752, 78892, 0];
+              let bestBase = 93506, bestBaseScore = -1, scoreTxt = "";
               for (const b of bases) {
                 let score = 0, sample = "";
                 for (let i = 0; i < Math.min(raw.length, 300); i++) {
@@ -357,7 +378,7 @@ jobs:
                   if (n.length >= 3) { score++; if (n.includes(".")) score += 2; if (!sample) sample = n; }
                 }
                 scoreTxt += "base " + b + " : score " + score + " ex " + sample + "\n";
-                if (score > bestScore) { bestScore = score; bestBase = b; }
+                if (score > bestBaseScore) { bestBaseScore = score; bestBase = b; }
               }
               pakEntries = [];
               for (const r of raw) {
@@ -374,9 +395,10 @@ jobs:
               searchInput.style.display = "block";
               document.getElementById("exportRow").style.display = "flex";
               statusLog.textContent = fileName + " ouvert (XPK v" + version + " • " + pakEntries.length +
-                " fichiers valides sur " + fileCount + " • base noms " + bestBase + ")";
+                " fichiers valides sur " + fileCount + " • table a " + bestStart + " • base noms " + bestBase + ")";
               hexLog.textContent += "\n--- auto parseur 24 octets ---\n" +
-                "entriesStart " + entriesStart + " valides " + validCount + "/" + fileCount + "\n" + scoreTxt +
+                "table trouvee a " + bestStart + " score " + bestScore + " (devine " + guessStart + ")\n" +
+                "valides " + validCount + "/" + fileCount + "\n" + scoreTxt +
                 "premiers noms : " + pakEntries.slice(0, 5).map(e => e.name).join(" | ");
               renderFileList("");
             }
@@ -406,21 +428,46 @@ jobs:
               openFtcPreview(entry.name, data);
             }
             const FTC_SIZES = { 256:16, 768:32, 2816:64, 10944:128, 43704:256, 174768:512, 699008:1024 };
-            function openFtcPreview(name, data) {
+            async function inflateZlib(data, start) {
+              const stream = new Blob([data.subarray(start)]).stream()
+                .pipeThrough(new DecompressionStream("deflate"));
+              const buf = await new Response(stream).arrayBuffer();
+              return new Uint8Array(buf);
+            }
+            async function openFtcPreview(name, data) {
               const pb = document.getElementById("previewBox"), c = document.getElementById("texCanvas"), ctx = c.getContext("2d");
               pb.style.display = "block"; document.getElementById("selectedTitle").textContent = name;
               const isUnity = data.length > 8 && data[0] === 0x55 && data[1] === 0x6E && data[2] === 0x69 && data[3] === 0x74;
-              const dim = FTC_SIZES[data.length];
+              const isFtc4 = data.length > 4 && data[0] === 0x46 && data[1] === 0x54 && data[2] === 0x43 && data[3] === 0x34;
+              let raw = data, note = "";
+              if (isFtc4) {
+                let z = -1;
+                for (let i = 4; i < Math.min(data.length - 1, 128); i++)
+                  if (data[i] === 0x78 && (data[i+1] === 0x01 || data[i+1] === 0x9C || data[i+1] === 0xDA)) { z = i; break; }
+                if (z >= 0) {
+                  try {
+                    raw = await inflateZlib(data, z);
+                    note = "FTC4 decompresse a l'offset " + z + " : " + data.length + " -> " + raw.length + " octets";
+                    hexLog.textContent += "\n" + note + "\n" + hexDump(raw, 32);
+                  } catch (e) {
+                    document.getElementById("selectedInfo").textContent = "FTC4 : decompression ratee " + e.message;
+                    return;
+                  }
+                }
+              }
+              const dim = FTC_SIZES[raw.length];
               if (!dim) {
-                document.getElementById("selectedInfo").textContent = data.length + " octets" +
-                  (isUnity ? " : bundle UnityFS, lecteur Unity en construction." : " : taille inconnue, pas du PVRTC brut.");
+                document.getElementById("selectedInfo").textContent = raw.length + " octets" +
+                  (isUnity ? " : bundle UnityFS, lecteur Unity en construction." : " : taille inconnue, pas du PVRTC brut.") +
+                  (note ? " (" + note + ")" : "");
                 c.width = 128; c.height = 128; ctx.clearRect(0, 0, 128, 128);
                 pb.scrollIntoView({ behavior: "smooth" });
                 return;
               }
               c.width = dim; c.height = dim;
-              document.getElementById("selectedInfo").textContent = dim + "×" + dim + " px • " + data.length + " octets (PVRTC 4bpp)";
-              ctx.putImageData(decodePvrtc4bpp(data, dim, dim), 0, 0);
+              document.getElementById("selectedInfo").textContent = dim + "×" + dim + " px • " + raw.length + " octets (PVRTC 4bpp)" +
+                (note ? " • " + note : "");
+              ctx.putImageData(decodePvrtc4bpp(raw, dim, dim), 0, 0);
               pb.scrollIntoView({ behavior: "smooth" });
             }
             function mortonIndex(x, y) {
@@ -487,7 +534,7 @@ jobs:
               const file = e.target.files[0]; if (!file) return;
               const tb = singleFtcMode ? singleFtcData.length : pakEntries[selectedIndex].size;
               const dim = FTC_SIZES[tb];
-              if (!dim) { statusLog.textContent = "Remplacement refuse : taille " + tb + " inconnue."; return; }
+              if (!dim) { statusLog.textContent = "Remplacement refuse : taille " + tb + " (FTC4 compresse, recompression en construction)."; return; }
               const r = new FileReader();
               r.onload = (ev) => {
                 const img = new Image();
