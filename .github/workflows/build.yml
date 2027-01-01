@@ -99,7 +99,7 @@ jobs:
               }
           }
 
-                    - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+                              - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
               NSURL *url = urls.firstObject;
               if (!url) return;
               self.currentFileURL = url;
@@ -111,32 +111,15 @@ jobs:
                   return;
               }
               NSString *fname = [url.lastPathComponent stringByReplacingOccurrencesOfString:@"'" withString:@""];
-              const uint8_t *bytes = (const uint8_t *)self.mappedData.bytes;
-
-              if (self.mappedData.length > 32 && bytes[0] == 0x00 && bytes[1] == 0x4B && bytes[2] == 0x50 && bytes[3] == 0x58) {
-                  uint32_t tableCompSize = *(const uint32_t *)(bytes + 12);
-                  NSData *indexData = nil;
-                  NSUInteger zlibStart = (bytes[16] == 0x78) ? 16 : ((bytes[20] == 0x78) ? 20 : 0);
-                  if (zlibStart > 0 && zlibStart + tableCompSize <= self.mappedData.length) {
-                      NSData *rawDeflate = [self.mappedData subdataWithRange:NSMakeRange(zlibStart + 2, tableCompSize - 2)];
-                      indexData = [rawDeflate decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
-                  }
-                  if (!indexData) {
-                      NSUInteger headLen = MIN(self.mappedData.length, (NSUInteger)524288);
-                      indexData = [self.mappedData subdataWithRange:NSMakeRange(0, headLen)];
-                  }
-                  NSString *b64 = [indexData base64EncodedStringWithOptions:0];
-                  NSString *js = [NSString stringWithFormat:@"window.onNativeXpkIndex('%@', %lu, %u, '%@')", fname, (unsigned long)self.mappedData.length, *(const uint32_t *)(bytes + 8), b64];
-                  [self.webView evaluateJavaScript:js completionHandler:nil];
-                  return;
-              }
-
               NSUInteger headLen = MIN(self.mappedData.length, (NSUInteger)524288);
               NSData *headData = [self.mappedData subdataWithRange:NSMakeRange(0, headLen)];
               NSString *b64 = [headData base64EncodedStringWithOptions:0];
               NSString *js = [NSString stringWithFormat:@"window.onNativeFileOpened('%@', %lu, '%@')", fname, (unsigned long)self.mappedData.length, b64];
               [self.webView evaluateJavaScript:js completionHandler:nil];
           }
+
+        
+        
           
 
           - (void)compileAndSharePakWithMods:(NSArray *)mods {
