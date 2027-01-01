@@ -568,13 +568,12 @@ jobs:
                 document.body.removeChild(a);
                 setTimeout(() => URL.revokeObjectURL(u), 5000);
               }
-            </script>
+                        </script>
           </body>
           </html>
           FIN_FICHIER
 
-      
-                - run: brew install ldid make
+      - run: brew install ldid make
       - run: git clone --recursive https://github.com "$HOME/theos"
       - run: gmake package FINALPACKAGE=1 PACKAGE_FORMAT=ipa THEOS="$HOME/theos"
       - uses: actions/upload-artifact@v4
